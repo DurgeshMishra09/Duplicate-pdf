@@ -1,0 +1,2529 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlideClean PDF — Smart Duplicate, Blur & Unclear Page Cleaner</title>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- PDF.js (v3.11.174) for fast client-side PDF page rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- pdf-lib (v1.17.1) for lossless page removal & clean PDF generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+</head>
+
+<body class="font-sans bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+
+  <!-- Toast Notification Container (Replaces alert()) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- =========================================================================
+       MODAL 1: Crystal-Clear HD Preview & Side-by-Side Comparison Inspector
+       ========================================================================= -->
+  <div id="inspectorModal" class="fixed inset-0 z-50 hidden flex-col bg-slate-950/95 backdrop-blur-md">
+    <!-- Top Inspector Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 text-white shrink-0">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+        <span id="inspPageBadge" class="px-3 py-1 rounded-lg text-xs sm:text-sm font-mono font-bold bg-indigo-600 text-white">Page #1</span>
+        <span id="inspStatusBadge" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600/20 text-rose-300 border border-rose-500/40">Marked to Delete</span>
+        <span id="inspReasonText" class="text-xs sm:text-sm text-slate-300 truncate">Same Written Content as Page #1</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Side-by-Side vs Single HD Toggle -->
+        <button id="inspCompareToggleBtn" type="button" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition-colors">
+          Switch to Single HD
+        </button>
+
+        <!-- Highlight Visual Differences Toggle -->
+        <button id="inspDiffOverlayBtn" type="button" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition-colors">
+          Highlight Changes
+        </button>
+
+        <!-- Zoom Controls -->
+        <div class="inline-flex items-center rounded-xl bg-slate-800 border border-slate-700 p-0.5 text-xs">
+          <button type="button" data-zoom="fit" class="insp-zoom-btn px-2.5 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition-colors">Fit</button>
+          <button type="button" data-zoom="1" class="insp-zoom-btn px-2.5 py-1 rounded-lg font-medium text-slate-300 hover:text-white transition-colors">100%</button>
+          <button type="button" data-zoom="1.5" class="insp-zoom-btn px-2.5 py-1 rounded-lg font-medium text-slate-300 hover:text-white transition-colors">150%</button>
+          <button type="button" data-zoom="2" class="insp-zoom-btn px-2.5 py-1 rounded-lg font-medium text-slate-300 hover:text-white transition-colors">200%</button>
+        </div>
+
+        <button id="closeInspectorBtn" type="button" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors" aria-label="Close HD Preview">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Diagnostics Strip -->
+    <div class="px-4 sm:px-6 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 shrink-0">
+      <div class="flex flex-wrap items-center gap-3 font-mono">
+        <span id="inspMetricSharpness">Sharpness: --</span>
+        <span id="inspMetricContrast">Contrast: --</span>
+        <span id="inspMetricBrightness">Brightness: --</span>
+        <span id="inspMetricSimilarity" class="text-amber-300">Content Match: --</span>
+      </div>
+      <span id="inspQueueCounter" class="font-mono text-slate-300">Item 1 / 1</span>
+    </div>
+
+    <!-- Main HD Canvas Viewport -->
+    <div id="inspViewport" class="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center">
+      <!-- Single HD View -->
+      <div id="inspSingleContainer" class="flex flex-col items-center justify-center max-w-full">
+        <div id="inspLoadingSpinner" class="hidden py-16 text-slate-300 flex items-center gap-3 text-sm font-medium">
+          <svg class="w-5 h-5 animate-spin text-indigo-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+          Rendering crystal-clear HD page...
+        </div>
+        <canvas id="inspSingleCanvas" class="rounded-xl shadow-2xl bg-white max-w-full transition-all"></canvas>
+      </div>
+
+      <!-- Side-by-Side Comparison View (Kept Original vs Marked Duplicate) -->
+      <div id="inspCompareContainer" class="hidden w-full max-w-7xl grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
+        <div class="bg-slate-900 rounded-2xl border-2 border-emerald-500/60 overflow-hidden shadow-2xl">
+          <div class="px-4 py-2.5 bg-emerald-950/70 border-b border-emerald-500/30 flex items-center justify-between text-xs font-bold text-emerald-300">
+            <span id="inspRefTitle">KEPT ORIGINAL — Page #1</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200">WILL BE KEPT</span>
+          </div>
+          <div class="p-3 bg-slate-950 flex items-center justify-center overflow-auto max-h-[68vh]">
+            <canvas id="inspRefCanvas" class="rounded-lg bg-white max-w-full h-auto shadow"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 rounded-2xl border-2 border-rose-500/70 overflow-hidden shadow-2xl">
+          <div class="px-4 py-2.5 bg-rose-950/70 border-b border-rose-500/30 flex items-center justify-between text-xs font-bold text-rose-300">
+            <span id="inspCurTitle">MARKED DUPLICATE — Page #2</span>
+            <span id="inspCurBadge" class="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200">MARKED TO DELETE</span>
+          </div>
+          <div class="p-3 bg-slate-950 flex items-center justify-center overflow-auto max-h-[68vh]">
+            <canvas id="inspCurCanvas" class="rounded-lg bg-white max-w-full h-auto shadow"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Decision Action Bar -->
+    <div class="px-4 sm:px-6 py-3.5 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-2">
+        <button id="inspPrevBtn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          Prev
+        </button>
+        <button id="inspNextBtn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5">
+          Next
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <!-- Primary Mark / Unmark Controls -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <button id="inspUnmarkBtn" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md transition-all flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          Unmark (Keep Page)
+        </button>
+        <button id="inspMarkBtn" type="button" class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-md transition-all flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          Keep Marked (Delete)
+        </button>
+      </div>
+
+      <label class="hidden md:inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+        <input id="inspAutoAdvanceCheckbox" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500" />
+        <span>Auto-advance (Keys: K=Keep, D=Delete, ←/→)</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 2: Explicit Permission & Confirmation Before Deletion & PDF Export
+       ========================================================================= -->
+  <div id="permissionModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="px-6 py-4 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        </div>
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900 dark:text-white">Confirm Page Deletion &amp; Export Clean PDF</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Your original PDF file will never be modified — a new clean PDF will be created.</p>
+        </div>
+      </div>
+
+      <div class="p-6 space-y-5">
+        <div class="grid grid-cols-3 gap-3 text-center">
+          <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+            <div id="permTotalPages" class="text-xl font-extrabold font-mono text-slate-900 dark:text-white">0</div>
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">Original Pages</div>
+          </div>
+          <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60">
+            <div id="permDeletePages" class="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400">0</div>
+            <div class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5">Marked to Delete</div>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60">
+            <div id="permKeepPages" class="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400">0</div>
+            <div class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">Kept in New PDF</div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5 text-slate-600 dark:text-slate-300">
+          <div class="font-bold text-slate-800 dark:text-slate-200 mb-1">Pages being removed:</div>
+          <div class="flex justify-between"><span>Same Written Content / Duplicate Pages:</span><strong id="permDupCount" class="font-mono">0</strong></div>
+          <div class="flex justify-between"><span>Blurry / Out-of-Focus Frames:</span><strong id="permBlurCount" class="font-mono">0</strong></div>
+          <div class="flex justify-between"><span>Dark / Blank / Poorly Visible:</span><strong id="permUnclearCount" class="font-mono">0</strong></div>
+          <div class="flex justify-between"><span>Manually Marked by You:</span><strong id="permManualCount" class="font-mono">0</strong></div>
+        </div>
+
+        <div>
+          <label for="outputFileNameInput" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            New Clean PDF Filename
+          </label>
+          <input id="outputFileNameInput" type="text" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div id="permExportProgress" class="hidden space-y-1.5">
+          <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div id="permExportBar" class="h-full bg-emerald-500 rounded-full transition-all duration-150" style="width: 0%"></div>
+          </div>
+          <p id="permExportStatus" class="text-xs font-mono text-slate-500 dark:text-slate-400">Copying lossless pages...</p>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-3">
+        <button id="permCancelBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+          Go Back &amp; Review
+        </button>
+        <button id="permApproveBtn" type="button" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Approve, Delete Marked &amp; Download PDF
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       TOP NAVIGATION HEADER
+       ========================================================================= -->
+  <header class="sticky top-0 z-30 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 via-teal-600 to-indigo-600 flex items-center justify-center text-white shadow-md shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">SlideClean PDF</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400 truncate">Unlimited-Page Notebook &amp; Lecture Screenshot Cleaner</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <span class="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70">
+          <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+          No Page Limit • Lossless Export
+        </span>
+        <button id="themeToggleBtn" type="button" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" aria-label="Toggle color theme">
+          <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+          <svg class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       MAIN WORKSPACE
+       ========================================================================= -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+    <!-- STEP 1: Upload Screenshot PDF & Configure Smart Detection -->
+    <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900 dark:text-white">1. Load Screenshot PDF</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Upload any screenshot PDF with zero page limits. Everything runs 100% locally in Chrome.</p>
+        </div>
+        <button id="loadDemoPdfBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+          Try Sample Notebook PDF
+        </button>
+      </div>
+
+      <!-- Drop Zone -->
+      <div id="pdfDropZone" class="relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-2xl p-6 sm:p-8 text-center transition-colors cursor-pointer bg-slate-50/70 dark:bg-slate-950/40">
+        <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+        <div class="mx-auto w-12 h-12 rounded-2xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        </div>
+        <p class="text-sm font-bold text-slate-900 dark:text-white">Drop your screenshot PDF here, or tap to choose a file</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Unlimited pages supported — fast 4-worker scanner processes 1,500+ pages in ~1 minute.</p>
+      </div>
+
+      <!-- Loaded PDF Info Bar -->
+      <div id="loadedFileBar" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-600 text-white">PDF LOADED</span>
+            <h3 id="loadedFileName" class="text-sm font-bold text-slate-900 dark:text-white truncate">screenshots.pdf</h3>
+          </div>
+          <p id="loadedFileMeta" class="text-xs font-mono text-slate-600 dark:text-slate-300">0 pages • 0.0 MB</p>
+        </div>
+
+        <button id="startScanBtn" type="button" class="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white text-sm font-bold shadow-sm transition-all flex items-center justify-center gap-2 shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          Scan &amp; Auto-Mark Unnecessary Pages
+        </button>
+      </div>
+
+      <!-- Detection Sensitivity Settings -->
+      <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Smart Detection Rules (Adjustable Anytime — Updates Instantly After Scan)</h3>
+          <button id="resetRulesBtn" type="button" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Reset Defaults</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Rule 1: Same Written Content / Duplicate Detection -->
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white cursor-pointer">
+                <input id="detectDupToggle" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-600" />
+                <span>Same Written Notes / Slide</span>
+              </label>
+              <span id="dupThresholdVal" class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">86%</span>
+            </div>
+            <input id="dupThresholdRange" type="range" min="70" max="99" step="0.5" value="86" class="w-full accent-indigo-600" />
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-dup-preset="80" class="dup-preset-btn px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition-colors">Aggressive 80%</button>
+              <button type="button" data-dup-preset="86" class="dup-preset-btn px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors">Balanced 86%</button>
+              <button type="button" data-dup-preset="93" class="dup-preset-btn px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition-colors">Strict 93%</button>
+            </div>
+            <div class="space-y-1.5">
+              <label for="focusRegionSelect" class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Content Focus Zone:</label>
+              <select id="focusRegionSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200">
+                <option value="notebook" selected>Center Notebook / Board (Ignores Hands &amp; Desk)</option>
+                <option value="full">Full Slide / Screen (Edge-to-Edge Text)</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input id="globalDupToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded accent-indigo-600" />
+                <span>Match across ALL PDF pages</span>
+              </label>
+              <span class="text-[11px] text-slate-400">Min: <strong id="dupThresholdHint">86%</strong></span>
+            </div>
+          </div>
+
+          <!-- Rule 2: Blurry / Out-of-Focus Detection -->
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white cursor-pointer">
+                <input id="detectBlurToggle" type="checkbox" checked class="w-4 h-4 rounded accent-amber-500" />
+                <span>Blurry / Motion-Smeared</span>
+              </label>
+              <span id="blurThresholdVal" class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">14</span>
+            </div>
+            <input id="blurThresholdRange" type="range" min="4" max="38" step="1" value="14" class="w-full accent-amber-500" />
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Measures handwriting &amp; text edge sharpness inside the writing zone. Pages below <strong id="blurThresholdHint">14</strong> are marked blurry.
+            </p>
+          </div>
+
+          <!-- Rule 3: Dark / Blank / Poorly Visible Detection -->
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white cursor-pointer">
+                <input id="detectUnclearToggle" type="checkbox" checked class="w-4 h-4 rounded accent-rose-500" />
+                <span>Dark / Blank / Washed Out</span>
+              </label>
+              <span id="unclearThresholdVal" class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300">Med</span>
+            </div>
+            <input id="unclearThresholdRange" type="range" min="1" max="3" step="1" value="2" class="w-full accent-rose-500" />
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Catches black transition fades, blank screens, or washed-out frames that aren't readable.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input id="ignoreMarginsToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded accent-indigo-600" />
+                <span>Ignore timestamp/footer</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input id="maskHandsToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded accent-indigo-600" />
+                <span>Ignore moving hands/shadows</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: Scanning Progress Bar -->
+    <section id="scanProgressSection" class="hidden bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+          </div>
+          <div class="min-w-0">
+            <h3 id="scanHeading" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">Analyzing PDF pages...</h3>
+            <p id="scanSubtext" class="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">0 / 0 pages • Preparing vision engine...</p>
+          </div>
+        </div>
+
+        <button id="cancelScanBtn" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 transition-colors shrink-0">
+          Cancel Scan
+        </button>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+          <div id="scanProgressBar" class="h-full bg-gradient-to-r from-indigo-500 via-teal-500 to-emerald-500 rounded-full transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-xs font-mono text-slate-500 dark:text-slate-400">
+          <span id="scanPercentText">0%</span>
+          <span id="scanLiveMarkedText">Auto-marked so far: 0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 3: Scan Results Dashboard & Guided Review Workspace -->
+    <section id="resultsSection" class="hidden space-y-6">
+
+      <!-- KPI Summary & Primary Action Header -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-5">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Pages</div>
+            <div id="kpiTotal" class="text-2xl font-extrabold font-mono text-slate-900 dark:text-white mt-1">0</div>
+          </div>
+          <div class="p-4 rounded-xl bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70">
+            <div class="text-xs font-semibold text-rose-600 dark:text-rose-400">Marked for Deletion</div>
+            <div id="kpiMarked" class="text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-1">0</div>
+            <div id="kpiMarkedDetail" class="text-[11px] text-rose-600/80 dark:text-rose-300/80 mt-0.5 truncate">0 dup • 0 blur • 0 unclear</div>
+          </div>
+          <div class="p-4 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70">
+            <div class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Remaining Clean Pages</div>
+            <div id="kpiKept" class="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1">0</div>
+            <div class="text-[11px] text-emerald-600/80 dark:text-emerald-300/80 mt-0.5">Preserved in exact order</div>
+          </div>
+          <div class="p-4 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70">
+            <div class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">PDF Reduction</div>
+            <div id="kpiReduction" class="text-2xl font-extrabold font-mono text-indigo-600 dark:text-indigo-400 mt-1">0%</div>
+            <div class="text-[11px] text-indigo-600/80 dark:text-indigo-300/80 mt-0.5">Clutter removed</div>
+          </div>
+        </div>
+
+        <!-- Primary Workflow Buttons -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button id="guidedReviewBtn" type="button" class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all flex items-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+              Review Marked Pages in HD (Side-by-Side)
+            </button>
+            <button id="reapplyAutoMarksBtn" type="button" class="px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors">
+              Re-apply Rules
+            </button>
+          </div>
+
+          <button id="openPermissionBtn" type="button" class="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-extrabold shadow-md transition-all flex items-center justify-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            Delete Marked &amp; Generate Clean PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Review Gallery & Filter Controls -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-5">
+        <!-- Toolbar Row 1: Filter Tabs & Clarity Size Toggle -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-filter="marked" class="filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 text-white shadow-sm transition-colors">
+              Marked to Delete (<span id="tabCountMarked">0</span>)
+            </button>
+            <button type="button" data-filter="all" class="filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+              All Pages (<span id="tabCountAll">0</span>)
+            </button>
+            <button type="button" data-filter="kept" class="filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+              Kept Pages (<span id="tabCountKept">0</span>)
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">Preview Size:</span>
+            <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+              <button type="button" data-view="xl" class="view-size-btn px-3 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors">Huge (1/row)</button>
+              <button type="button" data-view="lg" class="view-size-btn px-3 py-1.5 rounded-lg font-bold bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm transition-colors">Large (2/row)</button>
+              <button type="button" data-view="md" class="view-size-btn px-3 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors">Grid (3/row)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toolbar Row 2: Reason Sub-Filters, Jump-to-Page & Bulk Unmark -->
+        <div id="reasonFilterBar" class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-reason="all" class="reason-pill px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 transition-colors">All Reasons</button>
+            <button type="button" data-reason="duplicate" class="reason-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Same Page (Duplicate)</button>
+            <button type="button" data-reason="blurry" class="reason-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Blurry</button>
+            <button type="button" data-reason="unclear" class="reason-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Dark / Blank</button>
+            <button type="button" data-reason="manual" class="reason-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Manual</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="jumpPageInput" type="number" min="1" placeholder="Jump to Page #..." class="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-36 sm:w-44" />
+            <button id="unmarkVisibleBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60 transition-colors">
+              Unmark All Shown
+            </button>
+          </div>
+        </div>
+
+        <!-- Empty State Message -->
+        <div id="emptyGalleryState" class="hidden py-12 text-center space-y-2">
+          <div class="mx-auto w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          </div>
+          <p id="emptyGalleryText" class="text-sm font-bold text-slate-800 dark:text-slate-200">No pages match this filter!</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Switch tabs above to view All Pages or Kept Pages, or adjust detection sliders.</p>
+        </div>
+
+        <!-- High-Clarity Page Preview Grid -->
+        <div id="pagesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+
+        <!-- Pagination Bar -->
+        <div id="paginationBar" class="hidden flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <span id="paginationInfo" class="text-xs font-mono text-slate-500 dark:text-slate-400">Showing 1-12 of 0</span>
+          <div class="flex items-center gap-2">
+            <button id="prevPageBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors">
+              Previous
+            </button>
+            <span id="pageIndicatorBadge" class="px-3 py-2 text-xs font-mono font-bold text-slate-700 dark:text-slate-200">Page 1 / 1</span>
+            <button id="nextPageBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors">
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-400 dark:text-slate-500 pb-8">
+      SlideClean PDF — 100% local in-browser cleaner &amp; lossless PDF exporter with zero page limits.
+    </footer>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * SlideClean PDF — Unlimited-Page Notebook & Lecture Screenshot Cleaner
+     * ============================================================================
+     * Architecture:
+     *  1. Zero Page Limits & Low-Memory 4-Worker Scanner:
+     *     - Renders 4 pages per batch using PDF.js and stores lightweight 240px
+     *       thumbnails (~7 KB each) + 96x96 adaptive binary ink masks (9 KB each),
+     *       keeping 1,600+ page PDFs under ~30 MB RAM even on mobile Chrome.
+     *  2. Illumination- & Hand-Movement-Invariant Ink Mask Matching:
+     *     - Auto-detects the embedded video frame rectangle inside each PDF page.
+     *     - Crops the central notebook/board writing zone (or full screen) and
+     *       builds a 96x96 binary ink/highlighter mask using local 12x12 background
+     *       normalization + skin-tone hand masking.
+     *     - Uses 2D translation-invariant alignment (±4 grid shifts) + dilated
+     *       patch consensus (dropping the 35% most-occluded blocks where fingers or
+     *       pencils pass over lines) + 32-band line sequence & top/bottom scroll guard.
+     *  3. Crystal-Clear HD Side-by-Side Inspector & Lossless pdf-lib Export.
+     */
+
+    // Configure PDF.js worker cleanly for both http(s):// and file://
+    if (window.pdfjsLib) {
+      if (window.location.protocol === 'file:') {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+      } else {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Application State
+    // ---------------------------------------------------------------------------
+    const state = {
+      fileName: '',
+      fileSize: 0,
+      rawPdfBytes: null,
+      pdfJsDoc: null,
+      totalPages: 0,
+
+      isScanning: false,
+      scanCancelled: false,
+
+      // Unlimited array of analyzed page records
+      pages: [],
+
+      activeFilter: 'marked',
+      activeReason: 'all',
+      viewSize: 'lg',
+      currentPage: 1,
+
+      inspectorOpen: false,
+      inspectorQueue: [],
+      inspectorPos: 0,
+      inspectorCompareMode: true,
+      inspectorShowDiffOverlay: false,
+      inspectorZoom: 'fit',
+      inspectorRenderToken: 0,
+    };
+
+    // ---------------------------------------------------------------------------
+    // DOM References
+    // ---------------------------------------------------------------------------
+    const el = {
+      toastContainer: document.getElementById('toastContainer'),
+      themeToggleBtn: document.getElementById('themeToggleBtn'),
+
+      loadDemoPdfBtn: document.getElementById('loadDemoPdfBtn'),
+      pdfDropZone: document.getElementById('pdfDropZone'),
+      pdfFileInput: document.getElementById('pdfFileInput'),
+      loadedFileBar: document.getElementById('loadedFileBar'),
+      loadedFileName: document.getElementById('loadedFileName'),
+      loadedFileMeta: document.getElementById('loadedFileMeta'),
+      startScanBtn: document.getElementById('startScanBtn'),
+
+      resetRulesBtn: document.getElementById('resetRulesBtn'),
+      detectDupToggle: document.getElementById('detectDupToggle'),
+      dupThresholdRange: document.getElementById('dupThresholdRange'),
+      dupThresholdVal: document.getElementById('dupThresholdVal'),
+      dupThresholdHint: document.getElementById('dupThresholdHint'),
+      focusRegionSelect: document.getElementById('focusRegionSelect'),
+      globalDupToggle: document.getElementById('globalDupToggle'),
+      detectBlurToggle: document.getElementById('detectBlurToggle'),
+      blurThresholdRange: document.getElementById('blurThresholdRange'),
+      blurThresholdVal: document.getElementById('blurThresholdVal'),
+      blurThresholdHint: document.getElementById('blurThresholdHint'),
+      detectUnclearToggle: document.getElementById('detectUnclearToggle'),
+      unclearThresholdRange: document.getElementById('unclearThresholdRange'),
+      unclearThresholdVal: document.getElementById('unclearThresholdVal'),
+      ignoreMarginsToggle: document.getElementById('ignoreMarginsToggle'),
+      maskHandsToggle: document.getElementById('maskHandsToggle'),
+
+      scanProgressSection: document.getElementById('scanProgressSection'),
+      scanHeading: document.getElementById('scanHeading'),
+      scanSubtext: document.getElementById('scanSubtext'),
+      scanProgressBar: document.getElementById('scanProgressBar'),
+      scanPercentText: document.getElementById('scanPercentText'),
+      scanLiveMarkedText: document.getElementById('scanLiveMarkedText'),
+      cancelScanBtn: document.getElementById('cancelScanBtn'),
+
+      resultsSection: document.getElementById('resultsSection'),
+      kpiTotal: document.getElementById('kpiTotal'),
+      kpiMarked: document.getElementById('kpiMarked'),
+      kpiMarkedDetail: document.getElementById('kpiMarkedDetail'),
+      kpiKept: document.getElementById('kpiKept'),
+      kpiReduction: document.getElementById('kpiReduction'),
+      guidedReviewBtn: document.getElementById('guidedReviewBtn'),
+      reapplyAutoMarksBtn: document.getElementById('reapplyAutoMarksBtn'),
+      openPermissionBtn: document.getElementById('openPermissionBtn'),
+
+      tabCountMarked: document.getElementById('tabCountMarked'),
+      tabCountAll: document.getElementById('tabCountAll'),
+      tabCountKept: document.getElementById('tabCountKept'),
+      reasonFilterBar: document.getElementById('reasonFilterBar'),
+      jumpPageInput: document.getElementById('jumpPageInput'),
+      unmarkVisibleBtn: document.getElementById('unmarkVisibleBtn'),
+      emptyGalleryState: document.getElementById('emptyGalleryState'),
+      emptyGalleryText: document.getElementById('emptyGalleryText'),
+      pagesGrid: document.getElementById('pagesGrid'),
+      paginationBar: document.getElementById('paginationBar'),
+      paginationInfo: document.getElementById('paginationInfo'),
+      prevPageBtn: document.getElementById('prevPageBtn'),
+      nextPageBtn: document.getElementById('nextPageBtn'),
+      pageIndicatorBadge: document.getElementById('pageIndicatorBadge'),
+
+      inspectorModal: document.getElementById('inspectorModal'),
+      inspPageBadge: document.getElementById('inspPageBadge'),
+      inspStatusBadge: document.getElementById('inspStatusBadge'),
+      inspReasonText: document.getElementById('inspReasonText'),
+      inspCompareToggleBtn: document.getElementById('inspCompareToggleBtn'),
+      inspDiffOverlayBtn: document.getElementById('inspDiffOverlayBtn'),
+      closeInspectorBtn: document.getElementById('closeInspectorBtn'),
+      inspMetricSharpness: document.getElementById('inspMetricSharpness'),
+      inspMetricContrast: document.getElementById('inspMetricContrast'),
+      inspMetricBrightness: document.getElementById('inspMetricBrightness'),
+      inspMetricSimilarity: document.getElementById('inspMetricSimilarity'),
+      inspQueueCounter: document.getElementById('inspQueueCounter'),
+      inspViewport: document.getElementById('inspViewport'),
+      inspSingleContainer: document.getElementById('inspSingleContainer'),
+      inspLoadingSpinner: document.getElementById('inspLoadingSpinner'),
+      inspSingleCanvas: document.getElementById('inspSingleCanvas'),
+      inspCompareContainer: document.getElementById('inspCompareContainer'),
+      inspRefTitle: document.getElementById('inspRefTitle'),
+      inspCurTitle: document.getElementById('inspCurTitle'),
+      inspCurBadge: document.getElementById('inspCurBadge'),
+      inspRefCanvas: document.getElementById('inspRefCanvas'),
+      inspCurCanvas: document.getElementById('inspCurCanvas'),
+      inspPrevBtn: document.getElementById('inspPrevBtn'),
+      inspNextBtn: document.getElementById('inspNextBtn'),
+      inspUnmarkBtn: document.getElementById('inspUnmarkBtn'),
+      inspMarkBtn: document.getElementById('inspMarkBtn'),
+      inspAutoAdvanceCheckbox: document.getElementById('inspAutoAdvanceCheckbox'),
+
+      permissionModal: document.getElementById('permissionModal'),
+      permTotalPages: document.getElementById('permTotalPages'),
+      permDeletePages: document.getElementById('permDeletePages'),
+      permKeepPages: document.getElementById('permKeepPages'),
+      permDupCount: document.getElementById('permDupCount'),
+      permBlurCount: document.getElementById('permBlurCount'),
+      permUnclearCount: document.getElementById('permUnclearCount'),
+      permManualCount: document.getElementById('permManualCount'),
+      outputFileNameInput: document.getElementById('outputFileNameInput'),
+      permExportProgress: document.getElementById('permExportProgress'),
+      permExportBar: document.getElementById('permExportBar'),
+      permExportStatus: document.getElementById('permExportStatus'),
+      permCancelBtn: document.getElementById('permCancelBtn'),
+      permApproveBtn: document.getElementById('permApproveBtn'),
+    };
+
+    // ---------------------------------------------------------------------------
+    // Theme & Startup Initialization
+    // ---------------------------------------------------------------------------
+    (function initTheme() {
+      const saved = localStorage.getItem('slideclean_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (saved === 'dark' || (!saved && prefersDark)) {
+        document.documentElement.classList.add('dark');
+      }
+      syncRuleLabels();
+    })();
+
+    el.themeToggleBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('slideclean_theme', isDark ? 'dark' : 'light');
+    });
+
+    // ---------------------------------------------------------------------------
+    // Utility Helpers
+    // ---------------------------------------------------------------------------
+    function showToast(message, type = 'info', duration = 4000) {
+      const styles = {
+        info: 'bg-slate-900 text-white dark:bg-slate-800 border-slate-700',
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-600 text-white border-rose-500',
+      };
+      const node = document.createElement('div');
+      node.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all duration-200 ${styles[type] || styles.info}`;
+      node.textContent = message;
+      el.toastContainer.appendChild(node);
+      setTimeout(() => {
+        node.classList.add('opacity-0', 'translate-y-1');
+        setTimeout(() => node.remove(), 220);
+      }, duration);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function getRules() {
+      return {
+        detectDup: el.detectDupToggle.checked,
+        dupThreshold: Number(el.dupThresholdRange.value) || 86,
+        focusRegion: el.focusRegionSelect.value || 'notebook',
+        globalDup: el.globalDupToggle.checked,
+        detectBlur: el.detectBlurToggle.checked,
+        blurThreshold: Number(el.blurThresholdRange.value) || 14,
+        detectUnclear: el.detectUnclearToggle.checked,
+        unclearLevel: Number(el.unclearThresholdRange.value) || 2,
+        ignoreMargins: el.ignoreMarginsToggle.checked,
+        maskHands: el.maskHandsToggle.checked,
+      };
+    }
+
+    function syncRuleLabels() {
+      const r = getRules();
+      el.dupThresholdVal.textContent = `${r.dupThreshold}%`;
+      el.dupThresholdHint.textContent = `${r.dupThreshold}%`;
+      el.blurThresholdVal.textContent = `${r.blurThreshold}`;
+      el.blurThresholdHint.textContent = `${r.blurThreshold}`;
+      const levelNames = { 1: 'Low', 2: 'Med', 3: 'High' };
+      el.unclearThresholdVal.textContent = levelNames[r.unclearLevel] || 'Med';
+      document.querySelectorAll('.dup-preset-btn').forEach((btn) => {
+        const isMatch = Number(btn.dataset.dupPreset) === r.dupThreshold;
+        btn.className = isMatch
+          ? 'dup-preset-btn px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors'
+          : 'dup-preset-btn px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/80 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition-colors';
+      });
+    }
+
+    document.querySelectorAll('.dup-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        el.dupThresholdRange.value = btn.dataset.dupPreset;
+        syncRuleLabels();
+        if (state.pages.length > 0 && !state.isScanning) {
+          classifyAllPages(true);
+          renderDashboardAndGallery();
+        }
+      });
+    });
+
+    // Live instant recalculation when sliders change after a scan
+    [
+      el.detectDupToggle,
+      el.dupThresholdRange,
+      el.globalDupToggle,
+      el.detectBlurToggle,
+      el.blurThresholdRange,
+      el.detectUnclearToggle,
+      el.unclearThresholdRange,
+      el.maskHandsToggle,
+    ].forEach((node) => {
+      node.addEventListener('input', () => {
+        syncRuleLabels();
+        if (state.pages.length > 0 && !state.isScanning) {
+          classifyAllPages(true);
+          renderDashboardAndGallery();
+        }
+      });
+      node.addEventListener('change', () => {
+        syncRuleLabels();
+        if (state.pages.length > 0 && !state.isScanning) {
+          classifyAllPages(true);
+          renderDashboardAndGallery();
+        }
+      });
+    });
+
+    // Re-scan automatically if focus region or margin crop mode changes after scan
+    [el.focusRegionSelect, el.ignoreMarginsToggle].forEach((node) => {
+      node.addEventListener('change', () => {
+        if (state.pages.length > 0 && !state.isScanning && state.pdfJsDoc) {
+          scanAllPdfPages();
+        }
+      });
+    });
+
+    el.resetRulesBtn.addEventListener('click', () => {
+      el.detectDupToggle.checked = true;
+      el.dupThresholdRange.value = '86';
+      el.focusRegionSelect.value = 'notebook';
+      el.globalDupToggle.checked = true;
+      el.detectBlurToggle.checked = true;
+      el.blurThresholdRange.value = '14';
+      el.detectUnclearToggle.checked = true;
+      el.unclearThresholdRange.value = '2';
+      el.ignoreMarginsToggle.checked = true;
+      el.maskHandsToggle.checked = true;
+      syncRuleLabels();
+      if (state.pages.length > 0 && !state.isScanning) {
+        classifyAllPages(true);
+        renderDashboardAndGallery();
+        showToast('Detection rules reset to recommended defaults.', 'info', 2500);
+      }
+    });
+
+    // ---------------------------------------------------------------------------
+    // STEP 1: Load PDF File (or Built-in Sample Notebook PDF)
+    // ---------------------------------------------------------------------------
+    el.pdfFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) loadPdfFromFile(file);
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      el.pdfDropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.pdfDropZone.classList.add('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      el.pdfDropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.pdfDropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+      });
+    });
+
+    el.pdfDropZone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadPdfFromFile(file);
+    });
+
+    async function loadPdfFromFile(file) {
+      if (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf')) {
+        showToast('Please select a valid PDF file (.pdf).', 'error');
+        return;
+      }
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        await initializePdfDocument(new Uint8Array(arrayBuffer), file.name, file.size);
+      } catch (err) {
+        console.error(err);
+        showToast('Could not read the selected PDF file. Please verify it is not password-protected.', 'error', 6000);
+      }
+    }
+
+    async function initializePdfDocument(uint8Bytes, name, byteSize) {
+      if (!window.pdfjsLib || !window.PDFLib) {
+        showToast('PDF engine libraries are still loading. Please wait 2 seconds and retry.', 'error');
+        return;
+      }
+
+      if (state.pdfJsDoc) {
+        try {
+          await state.pdfJsDoc.destroy();
+        } catch (_) {}
+      }
+
+      state.rawPdfBytes = uint8Bytes;
+      state.fileName = name;
+      state.fileSize = byteSize;
+      state.pages = [];
+
+      // Pass a copy to PDF.js so rawPdfBytes stays intact for pdf-lib export
+      const loadingTask = window.pdfjsLib.getDocument({ data: uint8Bytes.slice() });
+      state.pdfJsDoc = await loadingTask.promise;
+      state.totalPages = state.pdfJsDoc.numPages;
+
+      el.loadedFileName.textContent = name;
+      el.loadedFileMeta.textContent = `${state.totalPages.toLocaleString()} pages • ${(byteSize / (1024 * 1024)).toFixed(2)} MB`;
+      el.loadedFileBar.classList.remove('hidden');
+      el.resultsSection.classList.add('hidden');
+      el.scanProgressSection.classList.add('hidden');
+
+      showToast(`Loaded "${name}" (${state.totalPages.toLocaleString()} pages). Starting scan...`, 'success', 3000);
+      await scanAllPdfPages();
+    }
+
+    // Built-in Sample Notebook PDF Generator (Tests identical notebook pages with moving hands, scrolled pages, blurry & dark frames)
+    el.loadDemoPdfBtn.addEventListener('click', async () => {
+      if (!window.PDFLib) {
+        showToast('pdf-lib is still loading. Try again in a moment.', 'warning');
+        return;
+      }
+      showToast('Generating realistic 8-page handwritten notebook test PDF...', 'info', 2500);
+      try {
+        const { PDFDocument } = window.PDFLib;
+        const doc = await PDFDocument.create();
+        const canvas = document.createElement('canvas');
+        canvas.width = 960;
+        canvas.height = 540;
+        const ctx = canvas.getContext('2d');
+
+        const drawNotebookSlide = (lines, scrollOffset, handMode, blurPx, darkMode) => {
+          ctx.save();
+          ctx.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
+
+          if (darkMode) {
+            ctx.fillStyle = '#07090e';
+            ctx.fillRect(0, 0, 960, 540);
+            ctx.restore();
+            return;
+          }
+
+          // Wooden desk background
+          ctx.fillStyle = '#5c3c28';
+          ctx.fillRect(0, 0, 960, 540);
+
+          // White notebook paper
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(240, 12, 540, 516);
+
+          // Spiral binding rings
+          ctx.fillStyle = '#1e293b';
+          for (let y = 26; y < 515; y += 22) {
+            ctx.fillRect(232, y, 22, 6);
+          }
+
+          // Ruled horizontal notebook lines
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.2;
+          for (let y = 48; y < 515; y += 34) {
+            ctx.beginPath();
+            ctx.moveTo(260, y);
+            ctx.lineTo(772, y);
+            ctx.stroke();
+          }
+
+          // Handwritten lines + yellow/blue highlights
+          lines.forEach((text, i) => {
+            const y = 74 + i * 34 - scrollOffset;
+            if (y < 24 || y > 516) return;
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.45)';
+            ctx.fillRect(296, y - 16, Math.min(430, text.length * 10.5), 20);
+
+            ctx.fillStyle = '#0f766e';
+            ctx.font = 'italic 600 18px Georgia, serif';
+            ctx.fillText(text, 302, y);
+          });
+
+          // Moving teacher hands/pencil on left & right margins
+          ctx.fillStyle = '#d49a74';
+          if (handMode === 1) {
+            ctx.beginPath();
+            ctx.ellipse(175, 220, 75, 45, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(830, 310, 75, 45, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (handMode === 2) {
+            ctx.beginPath();
+            ctx.ellipse(180, 350, 75, 48, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(810, 190, 80, 45, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (handMode === 3) {
+            ctx.beginPath();
+            ctx.ellipse(165, 280, 70, 50, 0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(790, 410, 85, 45, -0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        };
+
+        const topicLines = [
+          'Application of Soft Computing (BCS-056)',
+          'UNIT-04 (ONE-SHOT)',
+          '1. Membership Function [AKTU-24-25]',
+          '2. Inference in Fuzzy Logic',
+          '3. IF-Then Rules [AKTU-25-26]',
+          '4. Fuzzy Implication [AKTU-22-23]',
+          '5. Fuzzy Algorithm [AKTU-24-25]',
+          '6. Fuzzification [AKTU-22-23, 24-25]',
+          '7. Defuzzification [AKTU-22-23, 24-25]',
+          '8. Fuzzy Controller [AKTU-24-25]',
+          '9. Industrial Application [AKTU-22-23]',
+          'SUBSCRIBE - Download our Application',
+        ];
+
+        const testPages = [
+          { lines: topicLines.slice(0, 9), scroll: 0, hand: 1, blur: 0, dark: false },   // #1: Kept (Topic view A)
+          { lines: topicLines.slice(0, 9), scroll: 0, hand: 2, blur: 0, dark: false },   // #2: Duplicate of #1 (hands moved) -> MARKED
+          { lines: topicLines.slice(0, 9), scroll: 0, hand: 3, blur: 0, dark: false },   // #3: Duplicate of #1 (hands moved) -> MARKED
+          { lines: topicLines.slice(0, 9), scroll: 0, hand: 1, blur: 7, dark: false },   // #4: Motion blurry -> MARKED
+          { lines: topicLines, scroll: 95, hand: 1, blur: 0, dark: false },              // #5: Scrolled down (new lines visible!) -> KEPT
+          { lines: topicLines, scroll: 95, hand: 3, blur: 0, dark: false },              // #6: Duplicate of #5 (hands moved) -> MARKED
+          { lines: [], scroll: 0, hand: 0, blur: 0, dark: true },                        // #7: Dark transition -> MARKED
+          { lines: [...topicLines, '10. Genetic Algorithm Intro'], scroll: 140, hand: 2, blur: 0, dark: false }, // #8: New line added -> KEPT
+        ];
+
+        for (let i = 0; i < testPages.length; i++) {
+          const cfg = testPages[i];
+          drawNotebookSlide(cfg.lines, cfg.scroll, cfg.hand, cfg.blur, cfg.dark);
+          const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          const jpgImage = await doc.embedJpg(jpgDataUrl);
+          const page = doc.addPage([640, 420]);
+          page.drawImage(jpgImage, { x: 20, y: 55, width: 600, height: 337.5 });
+        }
+
+        const pdfBytes = await doc.save();
+        await initializePdfDocument(pdfBytes, 'sample_notebook_notes.pdf', pdfBytes.byteLength);
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to build sample PDF.', 'error');
+      }
+    });
+
+    // ---------------------------------------------------------------------------
+    // STEP 2: 4-Worker Pipelined Scanner + Adaptive Binary Ink Mask Extraction
+    // ---------------------------------------------------------------------------
+    el.startScanBtn.addEventListener('click', scanAllPdfPages);
+    el.cancelScanBtn.addEventListener('click', () => {
+      state.scanCancelled = true;
+      el.scanHeading.textContent = 'Cancelling scan...';
+    });
+
+    /**
+     * Auto-locates the embedded screenshot rectangle on a PDF page so white PDF
+     * page margins and external #001 | 00:00:05 captions never affect matching.
+     */
+    function detectVideoFrameBounds(srcCanvas, srcCtx) {
+      const sw = srcCanvas.width;
+      const sh = srcCanvas.height;
+      const yMin = Math.round(sh * 0.04);
+      const yMax = Math.round(sh * 0.95);
+      const xMin = Math.round(sw * 0.02);
+      const xMax = Math.round(sw * 0.98);
+      const bandW = Math.max(1, xMax - xMin);
+      const bandH = Math.max(1, yMax - yMin);
+
+      const img = srcCtx.getImageData(xMin, yMin, bandW, bandH).data;
+      const rowNonWhite = new Uint16Array(bandH);
+      const colNonWhite = new Uint16Array(bandW);
+
+      for (let y = 0; y < bandH; y += 2) {
+        const rowOff = y * bandW * 4;
+        for (let x = 0; x < bandW; x += 2) {
+          const idx = rowOff + x * 4;
+          if (img[idx] < 242 || img[idx + 1] < 242 || img[idx + 2] < 242) {
+            rowNonWhite[y]++;
+            colNonWhite[x]++;
+          }
+        }
+      }
+
+      const minRowHits = Math.max(8, Math.round((bandW / 2) * 0.25));
+      let topRow = -1;
+      let bottomRow = -1;
+      for (let y = 0; y < bandH - 8; y += 2) {
+        if (rowNonWhite[y] >= minRowHits && rowNonWhite[y + 4] >= minRowHits && rowNonWhite[y + 8] >= minRowHits) {
+          topRow = y;
+          break;
+        }
+      }
+      for (let y = bandH - 1; y >= 8; y -= 2) {
+        if (rowNonWhite[y] >= minRowHits && rowNonWhite[y - 4] >= minRowHits && rowNonWhite[y - 8] >= minRowHits) {
+          bottomRow = y;
+          break;
+        }
+      }
+
+      if (topRow < 0 || bottomRow - topRow < bandH * 0.22) {
+        return { fx: 0, fy: 0, fw: sw, fh: sh };
+      }
+
+      const frameH = bottomRow - topRow;
+      const minColHits = Math.max(6, Math.round((frameH / 2) * 0.22));
+      let leftCol = 0;
+      let rightCol = bandW - 1;
+      for (let x = 0; x < bandW - 6; x += 2) {
+        if (colNonWhite[x] >= minColHits && colNonWhite[x + 4] >= minColHits) {
+          leftCol = x;
+          break;
+        }
+      }
+      for (let x = bandW - 1; x >= 6; x -= 2) {
+        if (colNonWhite[x] >= minColHits && colNonWhite[x - 4] >= minColHits) {
+          rightCol = x;
+          break;
+        }
+      }
+
+      const fw = rightCol - leftCol;
+      if (fw < bandW * 0.35) {
+        return { fx: 0, fy: 0, fw: sw, fh: sh };
+      }
+
+      return {
+        fx: xMin + leftCol,
+        fy: yMin + topRow,
+        fw,
+        fh: frameH,
+      };
+    }
+
+    /**
+     * Extracts a 96x96 illumination- & hand-movement-invariant binary ink/highlighter mask,
+     * a 1-pixel dilated tolerance mask, a 32-band vertical line sequence, and edge sharpness.
+     */
+    function extractPageContentFeatures(srcCanvas, gridCanvas, gridCtx, sharpCanvas, sharpCtx, focusRegion, ignoreMargins) {
+      const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+      const { fx, fy, fw, fh } = detectVideoFrameBounds(srcCanvas, srcCtx);
+
+      let cropX, cropY, cw, ch;
+      if (focusRegion === 'notebook') {
+        // Core central notebook/board writing column (28%..74% width) avoids outer desk, spiral rings & margin hands
+        cropX = fx + Math.round(fw * 0.28);
+        cw = Math.max(48, Math.round(fw * 0.46));
+        cropY = fy + Math.round(fh * 0.05);
+        ch = Math.max(48, Math.round(fh * 0.88));
+      } else {
+        const padX = ignoreMargins ? Math.round(fw * 0.02) : 0;
+        const padTop = ignoreMargins ? Math.round(fh * 0.03) : 0;
+        const padBot = ignoreMargins ? Math.round(fh * 0.05) : 0;
+        cropX = fx + padX;
+        cw = Math.max(48, fw - padX * 2);
+        cropY = fy + padTop;
+        ch = Math.max(48, fh - padTop - padBot);
+      }
+
+      // Draw cropped writing region onto 96x96 analysis grid
+      gridCtx.drawImage(srcCanvas, cropX, cropY, cw, ch, 0, 0, 96, 96);
+      const data = gridCtx.getImageData(0, 0, 96, 96).data;
+
+      const N = 96;
+      const totalPx = N * N;
+      const lum = new Float32Array(totalPx);
+      const sat = new Float32Array(totalPx);
+      const skinMask = new Uint8Array(totalPx);
+
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        lum[p] = r * 0.299 + g * 0.587 + b * 0.114;
+
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        sat[p] = maxC - minC;
+
+        // Skin-tone hand/finger mask (excludes warm skin tones from notebook paper & blue/green/black ink)
+        const isSkin =
+          r > 80 &&
+          g > 35 &&
+          b > 15 &&
+          r > g &&
+          r > b &&
+          (r - g) > 12 &&
+          (maxC - minC) > 16;
+        skinMask[p] = isSkin ? 1 : 0;
+      }
+
+      // 8x8 grid of 12x12 local blocks -> eliminates shadows and exposure changes across the paper
+      const blockLumBg = new Float32Array(64);
+      const blockSatBg = new Float32Array(64);
+
+      for (let by = 0; by < 8; by++) {
+        for (let bx = 0; bx < 8; bx++) {
+          let lumSum = 0;
+          let satSum = 0;
+          let cnt = 0;
+          for (let dy = 0; dy < 12; dy++) {
+            const row = (by * 12 + dy) * N;
+            for (let dx = 0; dx < 12; dx++) {
+              const idx = row + (bx * 12 + dx);
+              if (!skinMask[idx]) {
+                lumSum += lum[idx];
+                satSum += sat[idx];
+                cnt++;
+              }
+            }
+          }
+          blockLumBg[by * 8 + bx] = cnt > 0 ? lumSum / cnt : 205;
+          blockSatBg[by * 8 + bx] = cnt > 0 ? satSum / cnt : 18;
+        }
+      }
+
+      // Adaptive binary ink + highlighter stroke mask (1 = written stroke/highlight, 0 = paper/shadow)
+      const inkBin = new Uint8Array(totalPx);
+      const lineDensity32 = new Float32Array(32);
+      const coarse16 = new Float32Array(16);
+
+      for (let y = 0; y < N; y++) {
+        const by = Math.floor(y / 12);
+        const rowOff = y * N;
+        let rowInkCount = 0;
+
+        for (let x = 0; x < N; x++) {
+          const idx = rowOff + x;
+          if (skinMask[idx]) continue;
+
+          const bx = Math.floor(x / 12);
+          const bIdx = by * 8 + bx;
+          const lumDrop = blockLumBg[bIdx] - lum[idx];
+          const satDelta = Math.abs(sat[idx] - blockSatBg[bIdx]);
+
+          // Captures dark pen ink, green/blue headings, and yellow/cyan highlighter strips
+          if (lumDrop > 13 || satDelta > 19 || (lumDrop > 8 && satDelta > 12)) {
+            inkBin[idx] = 1;
+            rowInkCount++;
+          }
+        }
+
+        const normDensity = rowInkCount / N;
+        lineDensity32[y >> 1 < 32 ? (y >> 1) : 31] += normDensity * 0.5;
+        coarse16[Math.floor(y / 6)] += normDensity / 6;
+      }
+
+      // 1-pixel dilated tolerance mask so 1-2px thin pen strokes match cleanly under micro-flex
+      const inkDilated = new Uint8Array(totalPx);
+      for (let y = 0; y < N; y++) {
+        const yMin = Math.max(0, y - 1);
+        const yMax = Math.min(N - 1, y + 1);
+        for (let x = 0; x < N; x++) {
+          const idx = y * N + x;
+          if (inkBin[idx]) {
+            inkDilated[idx] = 1;
+            continue;
+          }
+          const xMin = Math.max(0, x - 1);
+          const xMax = Math.min(N - 1, x + 1);
+          let hit = 0;
+          for (let yy = yMin; yy <= yMax && !hit; yy++) {
+            const rOff = yy * N;
+            for (let xx = xMin; xx <= xMax; xx++) {
+              if (inkBin[rOff + xx]) {
+                hit = 1;
+                break;
+              }
+            }
+          }
+          inkDilated[idx] = hit;
+        }
+      }
+
+      // Sharpness, brightness & contrast inside the writing region (260px wide)
+      const aw = 260;
+      const ah = Math.max(48, Math.round((ch / cw) * aw));
+      sharpCanvas.width = aw;
+      sharpCanvas.height = ah;
+      sharpCtx.drawImage(srcCanvas, cropX, cropY, cw, ch, 0, 0, aw, ah);
+      const imgData = sharpCtx.getImageData(0, 0, aw, ah).data;
+
+      const gray = new Float32Array(aw * ah);
+      let lumSum = 0;
+      for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+        const g = imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114;
+        gray[p] = g;
+        lumSum += g;
+      }
+      const meanBrightness = lumSum / gray.length;
+
+      let sqDiffSum = 0;
+      for (let p = 0; p < gray.length; p++) {
+        const d = gray[p] - meanBrightness;
+        sqDiffSum += d * d;
+      }
+      const contrastStd = Math.sqrt(sqDiffSum / gray.length);
+
+      let activeLapSum = 0;
+      let activeCount = 0;
+      for (let y = 1; y < ah - 1; y++) {
+        const row = y * aw;
+        for (let x = 1; x < aw - 1; x++) {
+          const idx = row + x;
+          const center = gray[idx];
+          const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+          const gy = Math.abs(gray[idx + aw] - gray[idx - aw]);
+          if (gx + gy > 14) {
+            const lap = Math.abs(4 * center - gray[idx - 1] - gray[idx + 1] - gray[idx - aw] - gray[idx + aw]);
+            activeLapSum += lap;
+            activeCount++;
+          }
+        }
+      }
+
+      const sharpness = activeCount > 45 ? activeLapSum / activeCount : 0;
+
+      // Bit-pack 96x96 masks into Uint32Array rows (96 * 3 = 288 uint32s) for 20x faster bitwise matching
+      const inkBinBits = new Uint32Array(96 * 3);
+      const inkDilBits = new Uint32Array(96 * 3);
+      const skinBits = new Uint32Array(96 * 3);
+      for (let y = 0; y < N; y++) {
+        const rowPx = y * N;
+        const rowWord = y * 3;
+        let b0 = 0, b1 = 0, b2 = 0;
+        let d0 = 0, d1 = 0, d2 = 0;
+        let s0 = 0, s1 = 0, s2 = 0;
+        for (let x = 0; x < 32; x++) {
+          const bit = 1 << x;
+          if (inkBin[rowPx + x]) b0 |= bit;
+          if (inkDilated[rowPx + x]) d0 |= bit;
+          if (skinMask[rowPx + x]) s0 |= bit;
+        }
+        for (let x = 0; x < 32; x++) {
+          const bit = 1 << x;
+          const idx = rowPx + 32 + x;
+          if (inkBin[idx]) b1 |= bit;
+          if (inkDilated[idx]) d1 |= bit;
+          if (skinMask[idx]) s1 |= bit;
+        }
+        for (let x = 0; x < 32; x++) {
+          const bit = 1 << x;
+          const idx = rowPx + 64 + x;
+          if (inkBin[idx]) b2 |= bit;
+          if (inkDilated[idx]) d2 |= bit;
+          if (skinMask[idx]) s2 |= bit;
+        }
+        inkBinBits[rowWord] = b0 >>> 0;
+        inkBinBits[rowWord + 1] = b1 >>> 0;
+        inkBinBits[rowWord + 2] = b2 >>> 0;
+        inkDilBits[rowWord] = d0 >>> 0;
+        inkDilBits[rowWord + 1] = d1 >>> 0;
+        inkDilBits[rowWord + 2] = d2 >>> 0;
+        skinBits[rowWord] = s0 >>> 0;
+        skinBits[rowWord + 1] = s1 >>> 0;
+        skinBits[rowWord + 2] = s2 >>> 0;
+      }
+
+      return {
+        inkBinBits,
+        inkDilBits,
+        skinBits,
+        lineDensity32,
+        coarse16,
+        sharpness: Number(sharpness.toFixed(1)),
+        brightness: Number(meanBrightness.toFixed(1)),
+        contrast: Number(contrastStd.toFixed(1)),
+      };
+    }
+
+    async function scanAllPdfPages() {
+      if (!state.pdfJsDoc || state.isScanning) return;
+
+      state.isScanning = true;
+      state.scanCancelled = false;
+      state.pages = [];
+
+      const rules = getRules();
+      const total = state.totalPages;
+      const scanStart = performance.now();
+
+      el.scanProgressSection.classList.remove('hidden');
+      el.resultsSection.classList.add('hidden');
+      el.scanProgressBar.style.width = '0%';
+      el.scanPercentText.textContent = '0%';
+      el.scanHeading.textContent = `Scanning all ${total.toLocaleString()} PDF pages...`;
+      el.scanSubtext.textContent = `0 / ${total.toLocaleString()} pages analyzed...`;
+      el.scanLiveMarkedText.textContent = 'Auto-marked so far: 0';
+
+      // Dynamic 6-worker concurrent pipeline eliminates batch-tail idle waits
+      const WORKER_COUNT = Math.min(total, navigator.hardwareConcurrency ? Math.min(8, Math.max(4, navigator.hardwareConcurrency)) : 6);
+      const workers = Array.from({ length: WORKER_COUNT }, () => {
+        const renderCanvas = document.createElement('canvas');
+        const renderCtx = renderCanvas.getContext('2d', { willReadFrequently: true });
+        const thumbCanvas = document.createElement('canvas');
+        const thumbCtx = thumbCanvas.getContext('2d');
+        const gridCanvas = document.createElement('canvas');
+        gridCanvas.width = 96;
+        gridCanvas.height = 96;
+        const gridCtx = gridCanvas.getContext('2d', { willReadFrequently: true });
+        const sharpCanvas = document.createElement('canvas');
+        const sharpCtx = sharpCanvas.getContext('2d', { willReadFrequently: true });
+        return { renderCanvas, renderCtx, thumbCanvas, thumbCtx, gridCanvas, gridCtx, sharpCanvas, sharpCtx };
+      });
+
+      const analyzeSinglePage = async (pageNum, worker) => {
+        const pdfPage = await state.pdfJsDoc.getPage(pageNum);
+        const baseViewport = pdfPage.getViewport({ scale: 1 });
+        // Render at ~460px width for crisp feature extraction + 240px lightweight gallery thumbnail
+        const targetRenderWidth = 460;
+        const scale = Math.min(1.3, Math.max(0.45, targetRenderWidth / baseViewport.width));
+        const viewport = pdfPage.getViewport({ scale });
+
+        worker.renderCanvas.width = Math.round(viewport.width);
+        worker.renderCanvas.height = Math.round(viewport.height);
+
+        await pdfPage.render({
+          canvasContext: worker.renderCtx,
+          viewport,
+        }).promise;
+
+        // Lightweight 240px preview thumbnail (~7 KB) keeps 1,600+ page PDFs ultra-light on RAM
+        const thumbW = 240;
+        const thumbH = Math.max(120, Math.round((viewport.height / viewport.width) * thumbW));
+        worker.thumbCanvas.width = thumbW;
+        worker.thumbCanvas.height = thumbH;
+        worker.thumbCtx.drawImage(worker.renderCanvas, 0, 0, thumbW, thumbH);
+        const thumbDataUrl = worker.thumbCanvas.toDataURL('image/jpeg', 0.65);
+
+        const features = extractPageContentFeatures(
+          worker.renderCanvas,
+          worker.gridCanvas,
+          worker.gridCtx,
+          worker.sharpCanvas,
+          worker.sharpCtx,
+          rules.focusRegion,
+          rules.ignoreMargins
+        );
+
+        pdfPage.cleanup();
+
+        return {
+          pageIndex: pageNum - 1,
+          pageNumber: pageNum,
+          thumbDataUrl,
+          inkBinBits: features.inkBinBits,
+          inkDilBits: features.inkDilBits,
+          skinBits: features.skinBits,
+          lineDensity32: features.lineDensity32,
+          coarse16: features.coarse16,
+          sharpness: features.sharpness,
+          brightness: features.brightness,
+          contrast: features.contrast,
+          marked: false,
+          reasonType: 'clean',
+          reasonText: 'Unique clear content',
+          duplicateOf: null,
+          similarity: null,
+          userOverridden: false,
+        };
+      };
+
+      const orderedBuffer = new Array(total).fill(null);
+      const keptReferencePages = [];
+      const unclearThresholds = getUnclearThresholds(rules.unclearLevel);
+      let nextPageToAssign = 1;
+      let completedCount = 0;
+      let classifiedUpTo = 0;
+      let liveMarkedCount = 0;
+      let lastUiPaintTime = performance.now();
+
+      const flushIncrementalClassification = () => {
+        while (classifiedUpTo < total && orderedBuffer[classifiedUpTo] !== null) {
+          const rec = orderedBuffer[classifiedUpTo];
+          state.pages.push(rec);
+          classifySinglePage(rec, keptReferencePages, rules, unclearThresholds);
+          if (rec.marked) liveMarkedCount++;
+          classifiedUpTo++;
+        }
+      };
+
+      const runWorkerLoop = async (worker) => {
+        while (!state.scanCancelled) {
+          const pageNum = nextPageToAssign++;
+          if (pageNum > total) break;
+
+          const rec = await analyzeSinglePage(pageNum, worker);
+          orderedBuffer[pageNum - 1] = rec;
+          completedCount++;
+
+          const now = performance.now();
+          if (now - lastUiPaintTime >= 110 || completedCount === total) {
+            lastUiPaintTime = now;
+            flushIncrementalClassification();
+
+            const pct = Math.round((completedCount / total) * 100);
+            const elapsedSec = Math.max(0.1, (now - scanStart) / 1000);
+            const rate = completedCount / elapsedSec;
+            const etaSec = Math.max(0, Math.round((total - completedCount) / Math.max(0.1, rate)));
+
+            el.scanProgressBar.style.width = `${pct}%`;
+            el.scanPercentText.textContent = `${pct}%`;
+            el.scanSubtext.textContent = `${completedCount.toLocaleString()} / ${total.toLocaleString()} pages • ${rate.toFixed(1)} pages/sec • ETA ${etaSec}s`;
+            el.scanLiveMarkedText.textContent = `Auto-marked so far: ${liveMarkedCount.toLocaleString()}`;
+            await sleep(0);
+          }
+        }
+      };
+
+      try {
+        await Promise.all(workers.map((w) => runWorkerLoop(w)));
+        flushIncrementalClassification();
+      } catch (err) {
+        console.error('Scan error:', err);
+        flushIncrementalClassification();
+        showToast('An error occurred while scanning the PDF. Showing pages analyzed so far.', 'error', 6000);
+      }
+
+      state.isScanning = false;
+
+      if (state.pages.length === 0) {
+        el.scanProgressSection.classList.add('hidden');
+        return;
+      }
+
+      const totalElapsed = ((performance.now() - scanStart) / 1000).toFixed(1);
+      const markedTotal = state.pages.filter((p) => p.marked).length;
+      el.scanHeading.textContent = `Scan Complete (${state.pages.length.toLocaleString()} pages analyzed in ${totalElapsed}s)`;
+      el.scanSubtext.textContent = `Found ${markedTotal.toLocaleString()} unnecessary pages and ${state.pages.length - markedTotal} unique pages.`;
+      el.scanLiveMarkedText.textContent = `Total marked: ${markedTotal.toLocaleString()}`;
+
+      state.activeFilter = markedTotal > 0 ? 'marked' : 'all';
+      state.activeReason = 'all';
+      state.currentPage = 1;
+      syncFilterButtonsUI();
+      renderDashboardAndGallery();
+
+      el.resultsSection.classList.remove('hidden');
+      el.resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`Scan finished in ${totalElapsed}s! Marked ${markedTotal.toLocaleString()} duplicate/unclear pages for review.`, 'success', 5000);
+    }
+
+    // ---------------------------------------------------------------------------
+    // STEP 3: Bitwise 32-Bit Illumination- & Hand-Invariant Content Matching Engine
+    // ---------------------------------------------------------------------------
+    const patchScoresScratch = new Float32Array(64);
+    // Primary cardinal shifts checked first; remaining 12 fine/wide shifts run whenever within 18% of threshold
+    const SHIFT_GRID = [
+      [0, 0],
+      [-2, 0], [2, 0], [0, -2], [0, 2],
+      [-2, -2], [2, -2], [-2, 2], [2, 2],
+      [-4, 0], [4, 0], [0, -4], [0, 4],
+      [-1, 0], [1, 0], [0, -1], [0, 1],
+    ];
+
+    function popcount32(v) {
+      v = v - ((v >>> 1) & 0x55555555);
+      v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+      return (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
+    }
+
+    /**
+     * Bitwise-accelerated 96x96 mask scoring at 2D shift (dx, dy) — computes the exact
+     * same dilated Dice consensus, 35% hand-occlusion trim & scroll guard 20x faster.
+     */
+    function scoreInkMasksAtShift(pageA, pageB, dx, dy, maskHands) {
+      const binA = pageA.inkBinBits;
+      const binB = pageB.inkBinBits;
+      const dilA = pageA.inkDilBits;
+      const dilB = pageB.inkDilBits;
+      const skinA = pageA.skinBits;
+      const skinB = pageB.skinBits;
+
+      const k = dx < 0 ? -dx : dx;
+      const invK = 32 - k;
+      const v0 = dx < 0 ? ((0xFFFFFFFF << k) >>> 0) : 0xFFFFFFFF;
+      const v1 = 0xFFFFFFFF;
+      const v2 = dx > 0 ? (0xFFFFFFFF >>> k) : 0xFFFFFFFF;
+
+      let validPatches = 0;
+      let topBandSum = 0;
+      let topBandCnt = 0;
+      let botBandSum = 0;
+      let botBandCnt = 0;
+
+      for (let by = 0; by < 8; by++) {
+        let u0 = 0, u1 = 0, u2 = 0, u3 = 0, u4 = 0, u5 = 0, u6 = 0, u7 = 0;
+        let iA0 = 0, iA1 = 0, iA2 = 0, iA3 = 0, iA4 = 0, iA5 = 0, iA6 = 0, iA7 = 0;
+        let iB0 = 0, iB1 = 0, iB2 = 0, iB3 = 0, iB4 = 0, iB5 = 0, iB6 = 0, iB7 = 0;
+        let m0 = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0, m5 = 0, m6 = 0, m7 = 0;
+
+        const yBase = by * 12;
+        for (let py = 0; py < 12; py++) {
+          const yA = yBase + py;
+          const yB = yA + dy;
+          if (yB < 0 || yB >= 96) continue;
+
+          const rA = yA * 3;
+          const rB = yB * 3;
+
+          const rawBBin0 = binB[rB], rawBBin1 = binB[rB + 1], rawBBin2 = binB[rB + 2];
+          const rawBDil0 = dilB[rB], rawBDil1 = dilB[rB + 1], rawBDil2 = dilB[rB + 2];
+
+          let bBin0, bBin1, bBin2, bDil0, bDil1, bDil2;
+          if (dx === 0) {
+            bBin0 = rawBBin0; bBin1 = rawBBin1; bBin2 = rawBBin2;
+            bDil0 = rawBDil0; bDil1 = rawBDil1; bDil2 = rawBDil2;
+          } else if (dx > 0) {
+            bBin0 = (rawBBin0 >>> k) | (rawBBin1 << invK);
+            bBin1 = (rawBBin1 >>> k) | (rawBBin2 << invK);
+            bBin2 = rawBBin2 >>> k;
+            bDil0 = (rawBDil0 >>> k) | (rawBDil1 << invK);
+            bDil1 = (rawBDil1 >>> k) | (rawBDil2 << invK);
+            bDil2 = rawBDil2 >>> k;
+          } else {
+            bBin0 = rawBBin0 << k;
+            bBin1 = (rawBBin1 << k) | (rawBBin0 >>> invK);
+            bBin2 = (rawBBin2 << k) | (rawBBin1 >>> invK);
+            bDil0 = rawBDil0 << k;
+            bDil1 = (rawBDil1 << k) | (rawBDil0 >>> invK);
+            bDil2 = (rawBDil2 << k) | (rawBDil1 >>> invK);
+          }
+
+          let ok0 = v0, ok1 = v1, ok2 = v2;
+          if (maskHands) {
+            const rawBSkin0 = skinB[rB], rawBSkin1 = skinB[rB + 1], rawBSkin2 = skinB[rB + 2];
+            let bSkin0, bSkin1, bSkin2;
+            if (dx === 0) {
+              bSkin0 = rawBSkin0; bSkin1 = rawBSkin1; bSkin2 = rawBSkin2;
+            } else if (dx > 0) {
+              bSkin0 = (rawBSkin0 >>> k) | (rawBSkin1 << invK);
+              bSkin1 = (rawBSkin1 >>> k) | (rawBSkin2 << invK);
+              bSkin2 = rawBSkin2 >>> k;
+            } else {
+              bSkin0 = rawBSkin0 << k;
+              bSkin1 = (rawBSkin1 << k) | (rawBSkin0 >>> invK);
+              bSkin2 = (rawBSkin2 << k) | (rawBSkin1 >>> invK);
+            }
+            ok0 = v0 & ~skinA[rA] & ~bSkin0;
+            ok1 = v1 & ~skinA[rA + 1] & ~bSkin1;
+            ok2 = v2 & ~skinA[rA + 2] & ~bSkin2;
+          }
+
+          const aBin0 = binA[rA] & ok0, aBin1 = binA[rA + 1] & ok1, aBin2 = binA[rA + 2] & ok2;
+          const sBBin0 = bBin0 & ok0, sBBin1 = bBin1 & ok1, sBBin2 = bBin2 & ok2;
+          const hitA0 = aBin0 & bDil0, hitA1 = aBin1 & bDil1, hitA2 = aBin2 & bDil2;
+          const hitB0 = sBBin0 & dilA[rA], hitB1 = sBBin1 & dilA[rA + 1], hitB2 = sBBin2 & dilA[rA + 2];
+
+          // Block 0 (bits 0..11 of word 0)
+          u0 += popcount32(ok0 & 0x00000FFF);
+          iA0 += popcount32(aBin0 & 0x00000FFF);
+          iB0 += popcount32(sBBin0 & 0x00000FFF);
+          m0 += popcount32(hitA0 & 0x00000FFF) + popcount32(hitB0 & 0x00000FFF);
+
+          // Block 1 (bits 12..23 of word 0)
+          u1 += popcount32(ok0 & 0x00FFF000);
+          iA1 += popcount32(aBin0 & 0x00FFF000);
+          iB1 += popcount32(sBBin0 & 0x00FFF000);
+          m1 += popcount32(hitA0 & 0x00FFF000) + popcount32(hitB0 & 0x00FFF000);
+
+          // Block 2 (bits 24..31 of word 0 + bits 0..3 of word 1)
+          u2 += popcount32(ok0 & 0xFF000000) + popcount32(ok1 & 0x0000000F);
+          iA2 += popcount32(aBin0 & 0xFF000000) + popcount32(aBin1 & 0x0000000F);
+          iB2 += popcount32(sBBin0 & 0xFF000000) + popcount32(sBBin1 & 0x0000000F);
+          m2 += popcount32(hitA0 & 0xFF000000) + popcount32(hitA1 & 0x0000000F) +
+                popcount32(hitB0 & 0xFF000000) + popcount32(hitB1 & 0x0000000F);
+
+          // Block 3 (bits 4..15 of word 1)
+          u3 += popcount32(ok1 & 0x0000FFF0);
+          iA3 += popcount32(aBin1 & 0x0000FFF0);
+          iB3 += popcount32(sBBin1 & 0x0000FFF0);
+          m3 += popcount32(hitA1 & 0x0000FFF0) + popcount32(hitB1 & 0x0000FFF0);
+
+          // Block 4 (bits 16..27 of word 1)
+          u4 += popcount32(ok1 & 0x0FFF0000);
+          iA4 += popcount32(aBin1 & 0x0FFF0000);
+          iB4 += popcount32(sBBin1 & 0x0FFF0000);
+          m4 += popcount32(hitA1 & 0x0FFF0000) + popcount32(hitB1 & 0x0FFF0000);
+
+          // Block 5 (bits 28..31 of word 1 + bits 0..7 of word 2)
+          u5 += popcount32(ok1 & 0xF0000000) + popcount32(ok2 & 0x000000FF);
+          iA5 += popcount32(aBin1 & 0xF0000000) + popcount32(aBin2 & 0x000000FF);
+          iB5 += popcount32(sBBin1 & 0xF0000000) + popcount32(sBBin2 & 0x000000FF);
+          m5 += popcount32(hitA1 & 0xF0000000) + popcount32(hitA2 & 0x000000FF) +
+                popcount32(hitB1 & 0xF0000000) + popcount32(hitB2 & 0x000000FF);
+
+          // Block 6 (bits 8..19 of word 2)
+          u6 += popcount32(ok2 & 0x000FFF00);
+          iA6 += popcount32(aBin2 & 0x000FFF00);
+          iB6 += popcount32(sBBin2 & 0x000FFF00);
+          m6 += popcount32(hitA2 & 0x000FFF00) + popcount32(hitB2 & 0x000FFF00);
+
+          // Block 7 (bits 20..31 of word 2)
+          u7 += popcount32(ok2 & 0xFFF00000);
+          iA7 += popcount32(aBin2 & 0xFFF00000);
+          iB7 += popcount32(sBBin2 & 0xFFF00000);
+          m7 += popcount32(hitA2 & 0xFFF00000) + popcount32(hitB2 & 0xFFF00000);
+        }
+
+        const uArr = [u0, u1, u2, u3, u4, u5, u6, u7];
+        const tArr = [iA0 + iB0, iA1 + iB1, iA2 + iB2, iA3 + iB3, iA4 + iB4, iA5 + iB5, iA6 + iB6, iA7 + iB7];
+        const mArr = [m0, m1, m2, m3, m4, m5, m6, m7];
+
+        for (let bx = 0; bx < 8; bx++) {
+          if (uArr[bx] < 36) continue;
+          const totalInk = tArr[bx];
+          const patchSim = totalInk <= 4 ? 100 : (mArr[bx] / totalInk) * 100;
+          patchScoresScratch[validPatches++] = patchSim;
+          if (by <= 1) {
+            topBandSum += patchSim;
+            topBandCnt++;
+          } else if (by >= 6) {
+            botBandSum += patchSim;
+            botBandCnt++;
+          }
+        }
+      }
+
+      if (validPatches < 16) return 0;
+
+      // Sort patch similarities and drop the bottom 35% occluded/hand/pencil patches
+      const slice = patchScoresScratch.subarray(0, validPatches);
+      slice.sort();
+      const dropBottom = Math.floor(validPatches * 0.35);
+      let topSum = 0;
+      let topCnt = 0;
+      for (let i = dropBottom; i < validPatches; i++) {
+        topSum += slice[i];
+        topCnt++;
+      }
+      const patchConsensus = topCnt > 0 ? topSum / topCnt : 0;
+
+      // Top & Bottom Scroll Guard
+      const topEdgeSim = topBandCnt > 0 ? topBandSum / topBandCnt : patchConsensus;
+      const botEdgeSim = botBandCnt > 0 ? botBandSum / botBandCnt : patchConsensus;
+      const edgeMin = Math.min(topEdgeSim, botEdgeSim);
+
+      // 32-band vertical line sequence comparison
+      const shiftBand = Math.round(dy / 2);
+      let lineDiffSum = 0;
+      let lineEnergySum = 0;
+      for (let b = 1; b < 31; b++) {
+        const b2 = b + shiftBand;
+        if (b2 < 0 || b2 >= 32) continue;
+        const v1 = pageA.lineDensity32[b];
+        const v2 = pageB.lineDensity32[b2];
+        lineDiffSum += Math.abs(v1 - v2);
+        lineEnergySum += Math.max(v1, v2);
+      }
+      const lineSequenceSim = lineEnergySum > 0.25
+        ? Math.max(0, (1 - lineDiffSum / lineEnergySum) * 100)
+        : 100;
+
+      return patchConsensus * 0.65 + lineSequenceSim * 0.20 + edgeMin * 0.15;
+    }
+
+    function computePageSimilarity(pageA, pageB, maskHands, minTargetThreshold = 70) {
+      let bestScore = scoreInkMasksAtShift(pageA, pageB, 0, 0, maskHands);
+      if (bestScore >= 96.5) {
+        return Number(Math.min(100, bestScore).toFixed(1));
+      }
+
+      // Check primary ±2 cardinal offsets
+      for (let s = 1; s < 5; s++) {
+        const [dx, dy] = SHIFT_GRID[s];
+        const sc = scoreInkMasksAtShift(pageA, pageB, dx, dy, maskHands);
+        if (sc > bestScore) {
+          bestScore = sc;
+          if (bestScore >= 96.5) return Number(Math.min(100, bestScore).toFixed(1));
+        }
+      }
+
+      // If cardinal shifts are far below threshold (>18% gap), remaining fine offsets cannot reach threshold
+      if (bestScore < minTargetThreshold - 18) {
+        return Number(Math.max(0, bestScore).toFixed(1));
+      }
+
+      for (let s = 5; s < SHIFT_GRID.length; s++) {
+        const [dx, dy] = SHIFT_GRID[s];
+        const sc = scoreInkMasksAtShift(pageA, pageB, dx, dy, maskHands);
+        if (sc > bestScore) {
+          bestScore = sc;
+          if (bestScore >= 96.5) break;
+        }
+      }
+
+      return Number(Math.min(100, Math.max(0, bestScore)).toFixed(1));
+    }
+
+    function getUnclearThresholds(unclearLevel) {
+      return {
+        1: { minBright: 12, maxBright: 251, minContrast: 7 },
+        2: { minBright: 22, maxBright: 245, minContrast: 11 },
+        3: { minBright: 34, maxBright: 238, minContrast: 16 },
+      }[unclearLevel] || { minBright: 22, maxBright: 245, minContrast: 11 };
+    }
+
+    function classifySinglePage(p, keptReferencePages, rules, unclearThresholds) {
+      p.userOverridden = false;
+      p.marked = false;
+      p.reasonType = 'clean';
+      p.reasonText = 'Unique clear content';
+      p.duplicateOf = null;
+      p.similarity = null;
+
+      // 1. Dark / Blank / Washed-out Check
+      if (rules.detectUnclear) {
+        if (p.brightness < unclearThresholds.minBright) {
+          p.marked = true;
+          p.reasonType = 'unclear';
+          p.reasonText = `Too dark / black transition (brightness ${p.brightness})`;
+          return;
+        }
+        if (p.brightness > unclearThresholds.maxBright && p.contrast < unclearThresholds.minContrast) {
+          p.marked = true;
+          p.reasonType = 'unclear';
+          p.reasonText = `Blank / washed out screen (contrast ${p.contrast})`;
+          return;
+        }
+        if (p.contrast < unclearThresholds.minContrast && p.sharpness < 7) {
+          p.marked = true;
+          p.reasonType = 'unclear';
+          p.reasonText = `Low visibility / empty frame (contrast ${p.contrast})`;
+          return;
+        }
+      }
+
+      // 2. Blurry / Out-of-Focus Check
+      if (rules.detectBlur && p.sharpness < rules.blurThreshold) {
+        p.marked = true;
+        p.reasonType = 'blurry';
+        p.reasonText = `Blurry / motion-smeared writing (sharpness ${p.sharpness} < ${rules.blurThreshold})`;
+        return;
+      }
+
+      // 3. Same Written Content / Duplicate Check across kept pages
+      if (rules.detectDup && keptReferencePages.length > 0) {
+        let bestMatchPage = null;
+        let bestSim = 0;
+
+        const startSearchIdx = keptReferencePages.length - 1;
+        const endSearchIdx = rules.globalDup ? 0 : Math.max(0, keptReferencePages.length - 40);
+
+        for (let k = startSearchIdx; k >= endSearchIdx; k--) {
+          const ref = keptReferencePages[k];
+
+          // Fast 16-bin coarse filter skips unrelated pages immediately
+          let coarseDiff = 0;
+          let coarseMax = 0;
+          for (let b = 0; b < 16; b++) {
+            coarseDiff += Math.abs(p.coarse16[b] - ref.coarse16[b]);
+            coarseMax += Math.max(p.coarse16[b], ref.coarse16[b]);
+          }
+          if (coarseMax > 0.25 && (1 - coarseDiff / coarseMax) * 100 < 45) {
+            continue;
+          }
+
+          const sim = computePageSimilarity(p, ref, rules.maskHands, rules.dupThreshold);
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestMatchPage = ref;
+            if (bestSim >= Math.max(rules.dupThreshold, 94.5)) break;
+          }
+        }
+
+        if (bestMatchPage && bestSim >= rules.dupThreshold) {
+          p.marked = true;
+          p.reasonType = 'duplicate';
+          p.duplicateOf = bestMatchPage.pageIndex;
+          p.similarity = bestSim;
+          p.reasonText = `Same written content as Page #${bestMatchPage.pageNumber} (${bestSim}% match)`;
+          return;
+        }
+      }
+
+      keptReferencePages.push(p);
+    }
+
+    function classifyAllPages(preserveManualOverrides) {
+      const rules = getRules();
+      const keptReferencePages = [];
+      const unclearThresholds = getUnclearThresholds(rules.unclearLevel);
+
+      for (let i = 0; i < state.pages.length; i++) {
+        const p = state.pages[i];
+        if (preserveManualOverrides && p.userOverridden) {
+          if (!p.marked) keptReferencePages.push(p);
+          continue;
+        }
+        classifySinglePage(p, keptReferencePages, rules, unclearThresholds);
+      }
+    }
+
+    el.reapplyAutoMarksBtn.addEventListener('click', () => {
+      if (state.pages.length === 0) return;
+      classifyAllPages(false);
+      renderDashboardAndGallery();
+      showToast('Re-applied smart detection rules across all pages.', 'info', 2500);
+    });
+
+    // ---------------------------------------------------------------------------
+    // STEP 4: Dashboard KPIs, Filtering, Jump-to-Page & High-Clarity Gallery
+    // ---------------------------------------------------------------------------
+    function getFilteredPages() {
+      return state.pages.filter((p) => {
+        if (state.activeFilter === 'marked' && !p.marked) return false;
+        if (state.activeFilter === 'kept' && p.marked) return false;
+        if (state.activeFilter === 'marked' && state.activeReason !== 'all') {
+          if (p.reasonType !== state.activeReason) return false;
+        }
+        return true;
+      });
+    }
+
+    function getGalleryPageSize() {
+      if (state.viewSize === 'xl') return 8;
+      if (state.viewSize === 'lg') return 12;
+      return 18;
+    }
+
+    function renderDashboardAndGallery() {
+      const total = state.pages.length;
+      const markedPages = state.pages.filter((p) => p.marked);
+      const markedCount = markedPages.length;
+      const keptCount = total - markedCount;
+
+      const dupCount = markedPages.filter((p) => p.reasonType === 'duplicate').length;
+      const blurCount = markedPages.filter((p) => p.reasonType === 'blurry').length;
+      const unclearCount = markedPages.filter((p) => p.reasonType === 'unclear').length;
+
+      el.kpiTotal.textContent = total.toLocaleString();
+      el.kpiMarked.textContent = markedCount.toLocaleString();
+      el.kpiMarkedDetail.textContent = `${dupCount} same • ${blurCount} blur • ${unclearCount} dark/blank`;
+      el.kpiKept.textContent = keptCount.toLocaleString();
+      el.kpiReduction.textContent = total > 0 ? `${Math.round((markedCount / total) * 100)}%` : '0%';
+
+      el.tabCountMarked.textContent = markedCount.toLocaleString();
+      el.tabCountAll.textContent = total.toLocaleString();
+      el.tabCountKept.textContent = keptCount.toLocaleString();
+
+      el.reasonFilterBar.classList.toggle('hidden', state.activeFilter !== 'marked');
+
+      if (state.viewSize === 'xl') {
+        el.pagesGrid.className = 'grid grid-cols-1 gap-6 max-w-4xl mx-auto';
+      } else if (state.viewSize === 'lg') {
+        el.pagesGrid.className = 'grid grid-cols-1 md:grid-cols-2 gap-5';
+      } else {
+        el.pagesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+      }
+
+      const filtered = getFilteredPages();
+      const pageSize = getGalleryPageSize();
+      const totalGalleryPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      if (state.currentPage > totalGalleryPages) state.currentPage = totalGalleryPages;
+
+      if (filtered.length === 0) {
+        el.pagesGrid.innerHTML = '';
+        el.paginationBar.classList.add('hidden');
+        el.emptyGalleryState.classList.remove('hidden');
+        el.emptyGalleryText.textContent =
+          state.activeFilter === 'marked'
+            ? 'No pages are currently marked for deletion!'
+            : 'No pages match the selected filter.';
+        return;
+      }
+
+      el.emptyGalleryState.classList.add('hidden');
+      const start = (state.currentPage - 1) * pageSize;
+      const end = Math.min(filtered.length, start + pageSize);
+      const slice = filtered.slice(start, end);
+
+      const frag = document.createDocumentFragment();
+      slice.forEach((p) => {
+        const card = document.createElement('article');
+        const borderClass = p.marked
+          ? 'border-rose-300 dark:border-rose-800/80 ring-1 ring-rose-500/20'
+          : 'border-slate-200 dark:border-slate-800';
+
+        const badgeMap = {
+          duplicate: { label: 'SAME CONTENT', cls: 'bg-rose-600 text-white' },
+          blurry: { label: 'BLURRY', cls: 'bg-amber-500 text-slate-950' },
+          unclear: { label: 'UNCLEAR / DARK', cls: 'bg-purple-600 text-white' },
+          manual: { label: 'MANUAL MARK', cls: 'bg-rose-700 text-white' },
+          clean: { label: 'KEEP PAGE', cls: 'bg-emerald-600 text-white' },
+        };
+        const badge = p.marked ? (badgeMap[p.reasonType] || badgeMap.manual) : badgeMap.clean;
+
+        card.className = `rounded-2xl overflow-hidden bg-slate-50 dark:bg-slate-950 border ${borderClass} shadow-sm flex flex-col transition-all`;
+
+        card.innerHTML = `
+          <div class="px-3.5 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-xs sm:text-sm font-mono font-extrabold text-slate-900 dark:text-white">Page #${p.pageNumber}</span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${badge.cls}">${badge.label}</span>
+            </div>
+            <button type="button" data-inspect-idx="${p.pageIndex}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors shrink-0">
+              HD Preview
+            </button>
+          </div>
+
+          <div data-inspect-idx="${p.pageIndex}" class="relative bg-slate-200/70 dark:bg-slate-900 cursor-pointer group overflow-hidden flex items-center justify-center p-2">
+            <img src="${p.thumbDataUrl}" alt="Page ${p.pageNumber} preview" loading="lazy" class="w-full max-h-[420px] object-contain rounded-lg bg-white shadow-sm group-hover:scale-[1.01] transition-transform duration-200" />
+            <div class="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/80 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
+              Click for Crystal-Clear HD Zoom
+            </div>
+          </div>
+
+          <div class="p-3.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mt-auto">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold ${p.marked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'} truncate">
+                ${escapeHtml(p.reasonText)}
+              </p>
+              <p class="text-[11px] font-mono text-slate-400 mt-0.5">
+                Sharpness: ${p.sharpness} • Contrast: ${p.contrast}
+              </p>
+            </div>
+
+            ${
+              p.marked
+                ? `<button type="button" data-toggle-idx="${p.pageIndex}" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors shrink-0 flex items-center justify-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    Unmark (Keep)
+                  </button>`
+                : `<button type="button" data-toggle-idx="${p.pageIndex}" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 hover:text-white text-slate-700 dark:text-slate-300 transition-colors shrink-0">
+                    Mark to Delete
+                  </button>`
+            }
+          </div>
+        `;
+        frag.appendChild(card);
+      });
+
+      el.pagesGrid.innerHTML = '';
+      el.pagesGrid.appendChild(frag);
+
+      el.paginationBar.classList.toggle('hidden', totalGalleryPages <= 1);
+      el.paginationInfo.textContent = `Showing ${start + 1}-${end} of ${filtered.length.toLocaleString()} pages`;
+      el.pageIndicatorBadge.textContent = `Page ${state.currentPage} / ${totalGalleryPages}`;
+      el.prevPageBtn.disabled = state.currentPage <= 1;
+      el.nextPageBtn.disabled = state.currentPage >= totalGalleryPages;
+    }
+
+    el.pagesGrid.addEventListener('click', (e) => {
+      const toggleBtn = e.target.closest('[data-toggle-idx]');
+      if (toggleBtn) {
+        e.stopPropagation();
+        togglePageMark(Number(toggleBtn.dataset.toggleIdx));
+        return;
+      }
+      const inspectEl = e.target.closest('[data-inspect-idx]');
+      if (inspectEl) {
+        openHdInspectorForPage(Number(inspectEl.dataset.inspectIdx));
+      }
+    });
+
+    function togglePageMark(pageIdx, forceMarked = null) {
+      const p = state.pages[pageIdx];
+      if (!p) return;
+      const nextState = forceMarked !== null ? forceMarked : !p.marked;
+      p.marked = nextState;
+      p.userOverridden = true;
+      if (nextState) {
+        if (p.reasonType === 'clean') {
+          p.reasonType = 'manual';
+          p.reasonText = 'Manually marked for deletion';
+        }
+      } else {
+        p.reasonType = 'clean';
+        p.reasonText = 'Unmarked by you (Will be kept)';
+      }
+      renderDashboardAndGallery();
+    }
+
+    function syncFilterButtonsUI() {
+      document.querySelectorAll('.filter-tab').forEach((btn) => {
+        const active = btn.dataset.filter === state.activeFilter;
+        if (active) {
+          btn.className =
+            btn.dataset.filter === 'marked'
+              ? 'filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 text-white shadow-sm transition-colors'
+              : 'filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition-colors';
+        } else {
+          btn.className =
+            'filter-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors';
+        }
+      });
+
+      document.querySelectorAll('.reason-pill').forEach((pill) => {
+        const active = pill.dataset.reason === state.activeReason;
+        pill.className = active
+          ? 'reason-pill px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 transition-colors'
+          : 'reason-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors';
+      });
+    }
+
+    document.querySelectorAll('.filter-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeFilter = btn.dataset.filter;
+        state.currentPage = 1;
+        syncFilterButtonsUI();
+        renderDashboardAndGallery();
+      });
+    });
+
+    document.querySelectorAll('.reason-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        state.activeReason = pill.dataset.reason;
+        state.currentPage = 1;
+        syncFilterButtonsUI();
+        renderDashboardAndGallery();
+      });
+    });
+
+    document.querySelectorAll('.view-size-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.viewSize = btn.dataset.view;
+        state.currentPage = 1;
+        document.querySelectorAll('.view-size-btn').forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? 'view-size-btn px-3 py-1.5 rounded-lg font-bold bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm transition-colors'
+            : 'view-size-btn px-3 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors';
+        });
+        renderDashboardAndGallery();
+      });
+    });
+
+    el.prevPageBtn.addEventListener('click', () => {
+      if (state.currentPage > 1) {
+        state.currentPage--;
+        renderDashboardAndGallery();
+      }
+    });
+
+    el.nextPageBtn.addEventListener('click', () => {
+      const totalGalleryPages = Math.ceil(getFilteredPages().length / getGalleryPageSize());
+      if (state.currentPage < totalGalleryPages) {
+        state.currentPage++;
+        renderDashboardAndGallery();
+      }
+    });
+
+    el.jumpPageInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const targetPageNum = Number(el.jumpPageInput.value);
+      if (!targetPageNum || targetPageNum < 1 || targetPageNum > state.pages.length) {
+        showToast(`Enter a valid page number between 1 and ${state.pages.length}.`, 'warning');
+        return;
+      }
+      state.activeFilter = 'all';
+      state.activeReason = 'all';
+      state.currentPage = Math.ceil(targetPageNum / getGalleryPageSize());
+      syncFilterButtonsUI();
+      renderDashboardAndGallery();
+      openHdInspectorForPage(targetPageNum - 1);
+    });
+
+    el.unmarkVisibleBtn.addEventListener('click', () => {
+      const filtered = getFilteredPages();
+      const pageSize = getGalleryPageSize();
+      const start = (state.currentPage - 1) * pageSize;
+      const slice = filtered.slice(start, start + pageSize);
+      let count = 0;
+      slice.forEach((p) => {
+        if (p.marked) {
+          p.marked = false;
+          p.userOverridden = true;
+          p.reasonType = 'clean';
+          p.reasonText = 'Unmarked by you (Will be kept)';
+          count++;
+        }
+      });
+      if (count > 0) {
+        renderDashboardAndGallery();
+        showToast(`Unmarked ${count} shown pages so they will be kept.`, 'success', 2500);
+      }
+    });
+
+    // ---------------------------------------------------------------------------
+    // STEP 5: Crystal-Clear HD Inspector & Side-by-Side Comparison Modal
+    // ---------------------------------------------------------------------------
+    el.guidedReviewBtn.addEventListener('click', () => {
+      const markedIndices = state.pages.filter((p) => p.marked).map((p) => p.pageIndex);
+      if (markedIndices.length === 0) {
+        showToast('No pages are marked for deletion right now!', 'info');
+        return;
+      }
+      openInspectorWithQueue(markedIndices, 0);
+    });
+
+    function openHdInspectorForPage(pageIdx) {
+      const filteredIndices = getFilteredPages().map((p) => p.pageIndex);
+      const pos = filteredIndices.indexOf(pageIdx);
+      if (pos >= 0) {
+        openInspectorWithQueue(filteredIndices, pos);
+      } else {
+        openInspectorWithQueue(state.pages.map((p) => p.pageIndex), pageIdx);
+      }
+    }
+
+    function openInspectorWithQueue(queueIndices, startPos) {
+      if (!queueIndices || queueIndices.length === 0) return;
+      state.inspectorQueue = queueIndices;
+      state.inspectorPos = Math.max(0, Math.min(queueIndices.length - 1, startPos));
+      state.inspectorOpen = true;
+      state.inspectorCompareMode = true;
+      state.inspectorShowDiffOverlay = false;
+      el.inspDiffOverlayBtn.textContent = 'Highlight Changes';
+      el.inspectorModal.classList.remove('hidden');
+      el.inspectorModal.classList.add('flex');
+      renderCurrentInspectorItem();
+    }
+
+    function closeInspectorModal() {
+      state.inspectorOpen = false;
+      el.inspectorModal.classList.add('hidden');
+      el.inspectorModal.classList.remove('flex');
+      renderDashboardAndGallery();
+    }
+
+    el.closeInspectorBtn.addEventListener('click', closeInspectorModal);
+
+    async function renderHighDpiPdfPage(pageNumber, canvas, zoomSetting, isCompareSideBySide) {
+      const pdfPage = await state.pdfJsDoc.getPage(pageNumber);
+      const baseVp = pdfPage.getViewport({ scale: 1 });
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+      let cssScale;
+      if (zoomSetting === 'fit') {
+        const availW = isCompareSideBySide
+          ? Math.min(680, window.innerWidth * 0.44)
+          : Math.min(1150, window.innerWidth * 0.9);
+        const availH = window.innerHeight * 0.68;
+        cssScale = Math.min(availW / baseVp.width, availH / baseVp.height, 2.2);
+      } else {
+        cssScale = Number(zoomSetting) || 1.25;
+      }
+
+      const renderVp = pdfPage.getViewport({ scale: cssScale * dpr });
+      canvas.width = Math.round(renderVp.width);
+      canvas.height = Math.round(renderVp.height);
+      canvas.style.width = `${Math.round(baseVp.width * cssScale)}px`;
+      canvas.style.height = `${Math.round(baseVp.height * cssScale)}px`;
+
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      await pdfPage.render({ canvasContext: ctx, viewport: renderVp }).promise;
+      pdfPage.cleanup();
+    }
+
+    function paintVisualDiffOverlay(refCanvas, curCanvas) {
+      const w = Math.min(refCanvas.width, curCanvas.width);
+      const h = Math.min(refCanvas.height, curCanvas.height);
+      if (w < 10 || h < 10) return;
+
+      const refCtx = refCanvas.getContext('2d', { willReadFrequently: true });
+      const curCtx = curCanvas.getContext('2d', { willReadFrequently: true });
+      const refData = refCtx.getImageData(0, 0, w, h).data;
+      const curImg = curCtx.getImageData(0, 0, w, h);
+      const curData = curImg.data;
+
+      for (let i = 0; i < curData.length; i += 4) {
+        const dr = Math.abs(refData[i] - curData[i]);
+        const dg = Math.abs(refData[i + 1] - curData[i + 1]);
+        const db = Math.abs(refData[i + 2] - curData[i + 2]);
+        const delta = (dr + dg + db) / 3;
+        if (delta > 28) {
+          curData[i] = Math.min(255, curData[i] + 130);
+          curData[i + 1] = Math.round(curData[i + 1] * 0.35);
+          curData[i + 2] = Math.round(curData[i + 2] * 0.35);
+        }
+      }
+      curCtx.putImageData(curImg, 0, 0);
+    }
+
+    async function renderCurrentInspectorItem() {
+      const token = ++state.inspectorRenderToken;
+      const pageIdx = state.inspectorQueue[state.inspectorPos];
+      const p = state.pages[pageIdx];
+      if (!p) return;
+
+      el.inspPageBadge.textContent = `Page #${p.pageNumber} of ${state.totalPages}`;
+      el.inspQueueCounter.textContent = `Item ${state.inspectorPos + 1} / ${state.inspectorQueue.length}`;
+      el.inspReasonText.textContent = p.reasonText;
+
+      if (p.marked) {
+        el.inspStatusBadge.className =
+          'px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600/25 text-rose-300 border border-rose-500/40';
+        el.inspStatusBadge.textContent = 'MARKED TO DELETE';
+      } else {
+        el.inspStatusBadge.className =
+          'px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600/25 text-emerald-300 border border-emerald-500/40';
+        el.inspStatusBadge.textContent = 'UNMARKED (WILL BE KEPT)';
+      }
+
+      el.inspMetricSharpness.textContent = `Sharpness: ${p.sharpness}`;
+      el.inspMetricContrast.textContent = `Contrast: ${p.contrast}`;
+      el.inspMetricBrightness.textContent = `Brightness: ${p.brightness}`;
+      el.inspMetricSimilarity.textContent =
+        p.duplicateOf !== null
+          ? `Writing Match: ${p.similarity}% vs Page #${p.duplicateOf + 1}`
+          : 'Writing Match: Unique';
+
+      el.inspPrevBtn.disabled = state.inspectorPos <= 0;
+      el.inspNextBtn.disabled = state.inspectorPos >= state.inspectorQueue.length - 1;
+
+      const hasRefDuplicate = p.duplicateOf !== null && state.pages[p.duplicateOf];
+      el.inspCompareToggleBtn.classList.toggle('hidden', !hasRefDuplicate);
+      el.inspDiffOverlayBtn.classList.toggle('hidden', !hasRefDuplicate || !state.inspectorCompareMode);
+      el.inspCompareToggleBtn.textContent = state.inspectorCompareMode
+        ? 'Switch to Single HD'
+        : 'Compare Side-by-Side';
+
+      if (hasRefDuplicate && state.inspectorCompareMode) {
+        const refPage = state.pages[p.duplicateOf];
+        el.inspSingleContainer.classList.add('hidden');
+        el.inspCompareContainer.classList.remove('hidden');
+        el.inspRefTitle.textContent = `KEPT ORIGINAL — Page #${refPage.pageNumber}`;
+        el.inspCurTitle.textContent = `CURRENT — Page #${p.pageNumber} (${p.similarity}% match)`;
+        el.inspCurBadge.textContent = p.marked ? 'MARKED TO DELETE' : 'UNMARKED (KEPT)';
+        el.inspCurBadge.className = p.marked
+          ? 'px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200'
+          : 'px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200';
+
+        await Promise.all([
+          renderHighDpiPdfPage(refPage.pageNumber, el.inspRefCanvas, state.inspectorZoom, true),
+          renderHighDpiPdfPage(p.pageNumber, el.inspCurCanvas, state.inspectorZoom, true),
+        ]);
+        if (token !== state.inspectorRenderToken) return;
+        if (state.inspectorShowDiffOverlay) {
+          paintVisualDiffOverlay(el.inspRefCanvas, el.inspCurCanvas);
+        }
+      } else {
+        el.inspCompareContainer.classList.add('hidden');
+        el.inspSingleContainer.classList.remove('hidden');
+        el.inspLoadingSpinner.classList.remove('hidden');
+        await renderHighDpiPdfPage(p.pageNumber, el.inspSingleCanvas, state.inspectorZoom, false);
+        if (token !== state.inspectorRenderToken) return;
+        el.inspLoadingSpinner.classList.add('hidden');
+      }
+    }
+
+    el.inspCompareToggleBtn.addEventListener('click', () => {
+      state.inspectorCompareMode = !state.inspectorCompareMode;
+      renderCurrentInspectorItem();
+    });
+
+    el.inspDiffOverlayBtn.addEventListener('click', () => {
+      state.inspectorShowDiffOverlay = !state.inspectorShowDiffOverlay;
+      el.inspDiffOverlayBtn.textContent = state.inspectorShowDiffOverlay
+        ? 'Hide Changes'
+        : 'Highlight Changes';
+      renderCurrentInspectorItem();
+    });
+
+    document.querySelectorAll('.insp-zoom-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.inspectorZoom = btn.dataset.zoom;
+        document.querySelectorAll('.insp-zoom-btn').forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? 'insp-zoom-btn px-2.5 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition-colors'
+            : 'insp-zoom-btn px-2.5 py-1 rounded-lg font-medium text-slate-300 hover:text-white transition-colors';
+        });
+        renderCurrentInspectorItem();
+      });
+    });
+
+    el.inspPrevBtn.addEventListener('click', () => {
+      if (state.inspectorPos > 0) {
+        state.inspectorPos--;
+        renderCurrentInspectorItem();
+      }
+    });
+
+    el.inspNextBtn.addEventListener('click', () => {
+      if (state.inspectorPos < state.inspectorQueue.length - 1) {
+        state.inspectorPos++;
+        renderCurrentInspectorItem();
+      }
+    });
+
+    function decideCurrentInspectorPage(keepPage) {
+      const pageIdx = state.inspectorQueue[state.inspectorPos];
+      togglePageMark(pageIdx, !keepPage);
+      showToast(
+        keepPage
+          ? `Page #${pageIdx + 1} unmarked — it will be kept.`
+          : `Page #${pageIdx + 1} kept marked for deletion.`,
+        keepPage ? 'success' : 'info',
+        1800
+      );
+
+      if (el.inspAutoAdvanceCheckbox.checked && state.inspectorPos < state.inspectorQueue.length - 1) {
+        state.inspectorPos++;
+      }
+      renderCurrentInspectorItem();
+    }
+
+    el.inspUnmarkBtn.addEventListener('click', () => decideCurrentInspectorPage(true));
+    el.inspMarkBtn.addEventListener('click', () => decideCurrentInspectorPage(false));
+
+    document.addEventListener('keydown', (e) => {
+      if (!state.inspectorOpen) return;
+      if (e.key === 'Escape') closeInspectorModal();
+      if (e.key === 'ArrowLeft' && state.inspectorPos > 0) {
+        state.inspectorPos--;
+        renderCurrentInspectorItem();
+      }
+      if (e.key === 'ArrowRight' && state.inspectorPos < state.inspectorQueue.length - 1) {
+        state.inspectorPos++;
+        renderCurrentInspectorItem();
+      }
+      if (e.key.toLowerCase() === 'k') decideCurrentInspectorPage(true);
+      if (e.key.toLowerCase() === 'd') decideCurrentInspectorPage(false);
+    });
+
+    // ---------------------------------------------------------------------------
+    // STEP 6: Explicit Permission Dialog & Lossless Cleaned PDF Generation
+    // ---------------------------------------------------------------------------
+    el.openPermissionBtn.addEventListener('click', () => {
+      if (state.pages.length === 0) return;
+
+      const markedPages = state.pages.filter((p) => p.marked);
+      const keptPages = state.pages.filter((p) => !p.marked);
+
+      if (keptPages.length === 0) {
+        showToast('All pages are marked for deletion! Unmark at least 1 page before generating a PDF.', 'error', 5000);
+        return;
+      }
+
+      el.permTotalPages.textContent = state.pages.length.toLocaleString();
+      el.permDeletePages.textContent = markedPages.length.toLocaleString();
+      el.permKeepPages.textContent = keptPages.length.toLocaleString();
+
+      el.permDupCount.textContent = markedPages.filter((p) => p.reasonType === 'duplicate').length.toLocaleString();
+      el.permBlurCount.textContent = markedPages.filter((p) => p.reasonType === 'blurry').length.toLocaleString();
+      el.permUnclearCount.textContent = markedPages.filter((p) => p.reasonType === 'unclear').length.toLocaleString();
+      el.permManualCount.textContent = markedPages.filter((p) => p.reasonType === 'manual').length.toLocaleString();
+
+      const baseName = (state.fileName || 'screenshots.pdf').replace(/\.pdf$/i, '');
+      el.outputFileNameInput.value = `${baseName}_cleaned.pdf`;
+
+      el.permExportProgress.classList.add('hidden');
+      el.permApproveBtn.disabled = false;
+      el.permCancelBtn.disabled = false;
+
+      el.permissionModal.classList.remove('hidden');
+      el.permissionModal.classList.add('flex');
+    });
+
+    el.permCancelBtn.addEventListener('click', () => {
+      el.permissionModal.classList.add('hidden');
+      el.permissionModal.classList.remove('flex');
+    });
+
+    el.permApproveBtn.addEventListener('click', async () => {
+      if (!state.rawPdfBytes || !window.PDFLib) {
+        showToast('Original PDF buffer unavailable. Please reload the PDF.', 'error');
+        return;
+      }
+
+      const keptIndices = state.pages.filter((p) => !p.marked).map((p) => p.pageIndex);
+      if (keptIndices.length === 0) {
+        showToast('At least one page must remain unmarked.', 'error');
+        return;
+      }
+
+      el.permApproveBtn.disabled = true;
+      el.permCancelBtn.disabled = true;
+      el.permExportProgress.classList.remove('hidden');
+      el.permExportBar.style.width = '5%';
+      el.permExportStatus.textContent = 'Loading original PDF structure...';
+
+      try {
+        const { PDFDocument } = window.PDFLib;
+        const srcDoc = await PDFDocument.load(state.rawPdfBytes);
+        const cleanDoc = await PDFDocument.create();
+
+        // Copy kept pages in chunks of 40 so 1,500+ page exports stay fast and responsive
+        const CHUNK_SIZE = 40;
+        for (let i = 0; i < keptIndices.length; i += CHUNK_SIZE) {
+          const chunk = keptIndices.slice(i, i + CHUNK_SIZE);
+          const copiedPages = await cleanDoc.copyPages(srcDoc, chunk);
+          copiedPages.forEach((page) => cleanDoc.addPage(page));
+
+          const pct = Math.min(95, Math.round(((i + chunk.length) / keptIndices.length) * 90) + 5);
+          el.permExportBar.style.width = `${pct}%`;
+          el.permExportStatus.textContent = `Copied ${Math.min(i + chunk.length, keptIndices.length)} of ${keptIndices.length} clean pages...`;
+          await sleep(0);
+        }
+
+        el.permExportStatus.textContent = 'Finalizing & downloading clean PDF...';
+        const finalBytes = await cleanDoc.save();
+        el.permExportBar.style.width = '100%';
+
+        let outName = el.outputFileNameInput.value.trim() || 'cleaned_screenshots.pdf';
+        if (!outName.toLowerCase().endsWith('.pdf')) outName += '.pdf';
+
+        const blob = new Blob([finalBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = outName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+        el.permissionModal.classList.add('hidden');
+        el.permissionModal.classList.remove('flex');
+        showToast(
+          `Clean PDF downloaded! Deleted ${state.pages.length - keptIndices.length} marked pages; kept ${keptIndices.length} pages.`,
+          'success',
+          6000
+        );
+      } catch (err) {
+        console.error('Clean PDF export failed:', err);
+        showToast('Failed to generate clean PDF. Check console for details.', 'error', 6000);
+        el.permApproveBtn.disabled = false;
+        el.permCancelBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
